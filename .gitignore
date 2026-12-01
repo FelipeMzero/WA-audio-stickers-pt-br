@@ -1,11 +1,13 @@
-# Esta carpeta también contiene datos privados (copias de WhatsApp, videos, registros de prueba).
-# Por seguridad se ignora TODO y solo se publica lo que está en esta lista.
+# Esta pasta pode conter dados locais de teste (vídeos, logs, pacotes gerados em dist/).
+# Por segurança, tudo é ignorado por padrão e apenas os caminhos abaixo são versionados.
 /*
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/CHANGELOG.md
 !/LICENSE.md
 !/.github/
 !/extension/
 !/docs/
 !/dev/
+!/scripts/

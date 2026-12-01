@@ -1,11 +1,11 @@
-# Herramientas de desarrollo
+# Ferramentas de desenvolvimento
 
-Páginas para probar la extensión sin WhatsApp. Sírvelas desde la raíz del repositorio con un servidor local:
+Páginas para testar a extensão fora do WhatsApp Web. Sirva a raiz do repositório com um servidor HTTP local:
 
 ```sh
-python3 -m http.server 8765
+python -m http.server 8765
 ```
 
-- `http://127.0.0.1:8765/dev/harness.html`: expone `testConvert(url, opciones)` y `testEstimate(url, opciones)`. Convierten un video (por ejemplo, uno servido desde una carpeta local) y comparan el peso estimado con el real.
-- `http://127.0.0.1:8765/dev/ui-test.html`: monta el panel con Trusted Types obligatorio, como en WhatsApp Web. Ábrelo con `window.postMessage({ __waas: "togglePanel" }, location.origin)`.
-- `calibracion/calibracion_desfase.mp4`: contador de milisegundos con un pitido en cada "0". Sirve para medir el desfase entre audio e imagen de un sticker en un celular. Se genera con `generar_calibracion.py`.
+- `http://127.0.0.1:8765/dev/harness.html`: expõe `testConvert(url, opcoes)` e `testEstimate(url, opcoes)` para converter vídeos locais e comparar o tamanho estimado com o tamanho real.
+- `http://127.0.0.1:8765/dev/ui-test.html`: monta o painel da extensão com `Trusted Types` obrigatório (mesma política do WhatsApp Web) e botão para abrir o painel imediatamente.
+- `calibracion/calibracion_desfase.mp4`: contador de milissegundos com bipe a cada "0", útil para medir o atraso entre áudio e imagem de uma figurinha no celular (gerado com `generar_calibracion.py`).

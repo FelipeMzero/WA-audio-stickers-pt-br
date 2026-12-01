@@ -1,88 +1,585 @@
-// Interfaz: panel en Shadow DOM que se abre con el botón de la extensión.
-// Tres pestañas, cada una con su formulario: video con su sonido, imagen + audio, y video o GIF + otro audio.
-// Sin innerHTML (WhatsApp Web usa Trusted Types): todo el DOM se crea con createElement.
+// Interface: painel em Shadow DOM aberto pelo botão da extensão no WhatsApp Web.
+// Três abas: vídeo com som, imagem + áudio, e vídeo ou GIF + outro áudio.
+// Sem innerHTML (o WhatsApp Web exige Trusted Types): todo o DOM e SVGs são criados via createElement / createElementNS.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
   const log = (lvl, ev, data) => WAAS.log(lvl, ev, data);
-  const FRAME = 1 / 30;     // paso del ajuste fino
-  const MIN_LEN = 0.3;      // duración mínima de un tramo
-  const DEFAULT_LEN = 10;   // tramo inicial al abrir un archivo
+  const FRAME = 1 / 30;     // passo do ajuste fino (1 quadro a 30 fps)
+  const MIN_LEN = 0.3;      // duração mínima de um trecho
+  const DEFAULT_LEN = 10;   // duração inicial ao abrir um arquivo
 
+  // ------------------------------------------------------------ carregamento local da fonte Outfit
+  let fontsLoaded = false;
+  async function registerFontFaces(faces) {
+    if (fontsLoaded || !faces || !faces.length || typeof FontFace === "undefined") return;
+    fontsLoaded = true;
+    for (const f of faces) {
+      try {
+        const ff = new FontFace("Outfit", f.buffer, {
+          weight: "300 800",
+          style: "normal",
+          unicodeRange: f.unicodeRange,
+        });
+        await ff.load();
+        document.fonts.add(ff);
+      } catch (e) {
+        log("warn", "ui:fonte-erro", e);
+      }
+    }
+  }
+
+  window.addEventListener("message", (ev) => {
+    if (ev.source !== window) return;
+    const d = ev.data;
+    if (d && d.__waas === "fontData" && Array.isArray(d.faces)) {
+      registerFontFaces(d.faces);
+    }
+  });
+
+  // Fallback para páginas locais de teste (dev/ui-test.html) onde bridge.js não está presente.
+  async function loadFallbackLocalFonts() {
+    if (fontsLoaded || location.hostname === "web.whatsapp.com") return;
+    const specs = [
+      {
+        url: "../extension/fonts/outfit-latin-ext.woff2",
+        unicodeRange: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF",
+      },
+      {
+        url: "../extension/fonts/outfit-latin.woff2",
+        unicodeRange: "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD",
+      },
+    ];
+    try {
+      const faces = [];
+      for (const s of specs) {
+        const res = await fetch(s.url);
+        if (res.ok) faces.push({ buffer: await res.arrayBuffer(), unicodeRange: s.unicodeRange });
+      }
+      if (faces.length) await registerFontFaces(faces);
+    } catch (e) { /* segue com fallback do sistema */ }
+  }
+
+  // ------------------------------------------------------------ estilos (Shadow DOM)
   const CSS = `
   :host { all: initial; }
-  * { box-sizing: border-box; font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
-  .overlay { position: fixed; inset: 0; z-index: 2147483001; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; }
-  .panel { --bg:#ffffff; --fg:#111b21; --muted:#667781; --card:#f0f2f5; --line:#d1d7db; --accent:#00a884; --accent-fg:#fff;
-           --ok:#25d366; --ok-bg:rgba(37,211,102,.18); --warn:#d29a00; --warn-bg:rgba(240,180,0,.2); --no:#8696a0; --err:#d13b3b;
-           width: min(680px, 96vw); max-height: 94vh; overflow: auto; background: var(--bg); color: var(--fg);
-           border-radius: 14px; padding: 18px 20px 14px; box-shadow: 0 12px 48px rgba(0,0,0,.45); font-size: 14px; }
-  .panel.dark { --bg:#111b21; --fg:#e9edef; --muted:#8696a0; --card:#202c33; --line:#2a3942; --ok-bg:rgba(37,211,102,.22); --warn-bg:rgba(240,180,0,.22); }
-  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-  h2 { margin: 0; font-size: 19px; }
-  .muted { color: var(--muted); font-size: 12px; }
-  .hdr-r { display: flex; align-items: center; gap: 8px; flex: none; }
-  .kofi { display: inline-flex; align-items: center; gap: 4px; padding: 5px 13px; border-radius: 18px; background: #fff3cf; border: 1px solid #f2c14e;
-          color: #7a4b00; font-size: 12.5px; font-weight: 700; text-decoration: none; white-space: nowrap; transition: background .12s, border-color .12s; }
-  .panel.dark .kofi { background: rgba(255,196,60,.12); border-color: rgba(255,196,60,.45); color: #ffcf66; }
-  .kofi:hover { background: #ffe9a8; }
-  .panel.dark .kofi:hover { background: rgba(255,196,60,.22); }
-  .note { color: var(--warn); font-size: 12.5px; }
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 6px 0 4px; }
-  .tabs button { border: none; background: none; color: var(--muted); padding: 8px 12px; font-size: 13.5px; font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -1px; }
-  .tabs button.on { color: var(--fg); border-bottom-color: var(--accent); }
-  .tabdesc { margin: 6px 2px 0; }
-  section { background: var(--card); border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+  *, *::before, *::after {
+    box-sizing: border-box;
+    font-family: "Outfit", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @keyframes waasFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes waasPop { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+  .overlay {
+    position: fixed; inset: 0; z-index: 2147483001;
+    background: rgba(11, 20, 26, .6);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+    animation: waasFade .16s ease-out;
+  }
+
+  .panel {
+    --bg: #ffffff;
+    --surface: #f7f9fa;
+    --surface-2: #edf1f4;
+    --fg: #111b21;
+    --muted: #54656f;
+    --border: #dfe5e9;
+    --border-strong: #c8d2d8;
+    --accent: #00a884;
+    --accent-hover: #008f72;
+    --accent-soft: rgba(0, 168, 132, .12);
+    --accent-ring: rgba(0, 168, 132, .32);
+    --accent-fg: #ffffff;
+    --ok: #1ea952;
+    --ok-bg: rgba(30, 169, 82, .14);
+    --warn: #b77900;
+    --warn-bg: rgba(234, 179, 8, .18);
+    --no: #8696a0;
+    --err: #d13b3b;
+    --err-bg: rgba(209, 59, 59, .1);
+    --shadow-sm: 0 1px 2px rgba(17, 27, 33, .06);
+    --shadow-lg: 0 24px 64px rgba(11, 20, 26, .38), 0 2px 8px rgba(11, 20, 26, .12);
+    --checker-a: #d8dee4;
+    --checker-b: #f1f4f7;
+
+    width: min(720px, 100%);
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    box-shadow: var(--shadow-lg);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+    animation: waasPop .2s cubic-bezier(.16, 1, .3, 1);
+  }
+
+  .panel.dark {
+    --bg: #111b21;
+    --surface: #182229;
+    --surface-2: #202c33;
+    --fg: #e9edef;
+    --muted: #8696a0;
+    --border: #25343d;
+    --border-strong: #344752;
+    --accent: #00c49a;
+    --accent-hover: #00daa9;
+    --accent-soft: rgba(0, 196, 154, .14);
+    --accent-ring: rgba(0, 196, 154, .34);
+    --accent-fg: #081c17;
+    --ok: #25d366;
+    --ok-bg: rgba(37, 211, 102, .18);
+    --warn: #f0b429;
+    --warn-bg: rgba(240, 180, 41, .18);
+    --no: #667781;
+    --err: #f87171;
+    --err-bg: rgba(248, 113, 113, .14);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, .28);
+    --shadow-lg: 0 24px 68px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .04);
+    --checker-a: #223038;
+    --checker-b: #1a252c;
+  }
+
+  /* Header fixo */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
+    background: linear-gradient(135deg, #00a884 0%, #00c897 100%);
+    color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 168, 132, .28);
+  }
+  .brand-txt { min-width: 0; }
+  .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.015em; line-height: 1.2; }
+  .ver-pill {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); letter-spacing: .01em;
+  }
+  .subtitle { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .hdr-r { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  .icon-btn {
+    width: 34px; height: 34px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: background .15s, color .15s, border-color .15s, transform .1s;
+  }
+  .icon-btn:hover { background: var(--surface-2); color: var(--fg); border-color: var(--border-strong); }
+  .icon-btn:active { transform: scale(.95); }
+  .icon-btn.close-btn:hover { color: var(--err); border-color: rgba(209, 59, 59, .35); background: var(--err-bg); }
+
+  /* Corpo rolável */
+  .scroll-body {
+    overflow-y: auto;
+    padding: 14px 20px 18px;
+    flex: 1;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .scroll-body::-webkit-scrollbar { width: 8px; }
+  .scroll-body::-webkit-scrollbar-track { background: transparent; }
+  .scroll-body::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .note {
+    color: var(--warn); background: var(--warn-bg);
+    border-radius: 10px; padding: 8px 12px; font-size: 12.5px; font-weight: 500; margin-top: 8px;
+  }
+
+  /* Abas segmentadas em pílula */
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+    padding: 4px;
+    background: var(--surface-2);
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+  .tabs button {
+    border: none; background: transparent; color: var(--muted);
+    padding: 9px 10px; border-radius: 10px;
+    font-size: 13px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    transition: background .16s, color .16s, box-shadow .16s;
+    white-space: nowrap;
+  }
+  .tabs button:hover:not(:disabled):not(.on) { color: var(--fg); background: rgba(128, 128, 128, .08); }
+  .tabs button.on {
+    background: var(--bg); color: var(--fg);
+    box-shadow: var(--shadow-sm);
+  }
+  .tabs button.on svg { color: var(--accent); }
+  .tabdesc {
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* Cartões de etapa */
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin: 10px 0;
+    transition: opacity .2s ease, border-color .2s ease;
+  }
   section.off { opacity: .45; pointer-events: none; }
-  h3 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
-  h3 .n { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); align-items: center; justify-content: center; font-size: 12px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  h3 {
+    margin: 0 0 11px;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  h3 .n {
+    display: inline-flex; width: 24px; height: 24px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--fg);
+    align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
+    transition: background .18s, color .18s, border-color .18s;
+  }
+  section.done h3 .n {
+    background: var(--accent); border-color: var(--accent); color: var(--accent-fg);
+  }
+
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 7px 0; }
   .grow { flex: 1; }
+
   button { font: inherit; cursor: pointer; }
-  button:disabled { opacity: .45; cursor: default; }
-  .act { padding: 8px 16px; border-radius: 18px; border: none; background: var(--accent); color: var(--accent-fg); font-weight: 600; }
-  .sec { padding: 5px 11px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 12.5px; }
-  .icon { width: 28px; padding: 4px 0; text-align: center; }
-  .close { background: none; border: none; font-size: 22px; color: var(--muted); line-height: 1; }
-  input[type=text] { width: 200px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
-  .meta { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin: 4px 0 10px; }
-  input[type=number] { width: 78px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
-  select { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; max-width: 100%; }
-  label.chk { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
-  video { display: block; width: 100%; max-height: 260px; background: #000; border-radius: 8px; }
-  .thumb { width: 150px; height: 150px; object-fit: contain; border-radius: 8px; background: repeating-conic-gradient(#bbb 0 25%, #eee 0 50%) 50% / 18px 18px; }
-  .track { position: relative; height: 34px; margin: 12px 8px 6px; background: var(--line); border-radius: 6px; cursor: pointer; touch-action: none; user-select: none; }
-  .track.audio { height: 48px; }
-  .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .track .sel { position: absolute; top: 0; bottom: 0; background: rgba(0,168,132,.35); border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); pointer-events: none; }
-  .track .handle { position: absolute; top: -5px; bottom: -5px; width: 14px; margin-left: -7px; background: var(--accent); border-radius: 4px; cursor: ew-resize; }
-  .track .handle::after { content: ""; position: absolute; left: 4px; top: 10px; bottom: 10px; width: 4px; border-left: 1px solid rgba(255,255,255,.8); border-right: 1px solid rgba(255,255,255,.8); }
-  .track .ph { position: absolute; top: -8px; bottom: -8px; width: 2px; margin-left: -1px; background: var(--fg); pointer-events: none; }
-  .times { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin: 0 8px; }
-  .trim { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 10px; align-items: center; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-  .seg button { border: none; padding: 5px 12px; background: var(--bg); color: var(--fg); font-size: 12.5px; }
-  .seg button.on { background: var(--accent); color: var(--accent-fg); }
-  .summary { background: var(--bg); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
-  table.grid { border-collapse: separate; border-spacing: 3px; margin: 6px 0; font-size: 11.5px; }
-  table.grid th { color: var(--muted); font-weight: 600; padding: 2px 4px; text-align: center; }
-  table.grid th.side { text-align: right; }
-  table.grid td button { width: 52px; padding: 5px 0; border-radius: 6px; border: 1px solid transparent; font-size: 11.5px; background: transparent; color: var(--no); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .act {
+    padding: 9px 18px; border-radius: 11px; border: none;
+    background: var(--accent); color: var(--accent-fg);
+    font-weight: 600; font-size: 13.5px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    box-shadow: 0 2px 8px rgba(0, 168, 132, .22);
+    transition: background .15s, transform .1s, box-shadow .15s;
+  }
+  .act:hover:not(:disabled) { background: var(--accent-hover); box-shadow: 0 4px 14px rgba(0, 168, 132, .3); }
+  .act:active:not(:disabled) { transform: scale(.98); }
+
+  .sec {
+    padding: 6px 12px; border-radius: 10px;
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--fg);
+    font-size: 12.5px; font-weight: 500;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    transition: background .14s, border-color .14s, color .14s;
+  }
+  .sec:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent); }
+  .sec.playing { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .icon { width: 30px; height: 30px; padding: 0; font-size: 15px; font-weight: 600; }
+
+  /* Dropzone interativa de arquivos */
+  .dropzone {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 16px;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 12px;
+    background: var(--bg);
+    transition: border-color .16s, background .16s, box-shadow .16s;
+  }
+  .dropzone:hover { border-color: var(--accent); }
+  .dropzone.drag {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 3px var(--accent-ring);
+  }
+  .dropzone.loaded {
+    border-style: solid;
+    border-color: var(--border);
+    padding: 10px 14px;
+  }
+  .dropzone.error {
+    border-style: solid;
+    border-color: rgba(209, 59, 59, .45);
+    background: var(--err-bg);
+  }
+  .dz-icon {
+    width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
+    background: var(--accent-soft); color: var(--accent);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .dropzone.error .dz-icon { background: var(--err-bg); color: var(--err); }
+  .dz-body { flex: 1; min-width: 180px; }
+  .dz-info { font-size: 13px; color: var(--fg); font-weight: 500; word-break: break-word; }
+  .dz-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .dropzone.error .dz-info { color: var(--err); }
+
+  /* Entradas */
+  input[type=text], input[type=number], select {
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 13px;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input[type=text]:focus, input[type=number]:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-ring);
+    outline: none;
+  }
+  input[type=text] { width: 100%; }
+  input[type=number] { width: 82px; font-variant-numeric: tabular-nums; text-align: center; }
+  select { max-width: 100%; cursor: pointer; }
+
+  .meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 8px 0 12px;
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field-lbl { font-size: 12px; font-weight: 600; color: var(--muted); }
+
+  label.chk { display: flex; gap: 9px; align-items: flex-start; margin: 8px 0; cursor: pointer; font-size: 13px; }
+  label.chk input[type=checkbox] { margin-top: 3px; accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+
+  /* Vídeo e pré-visualização */
+  video {
+    display: block; width: 100%; max-height: 260px;
+    background: #090e12; border-radius: 12px;
+    border: 1px solid var(--border);
+  }
+  .thumb {
+    width: 152px; height: 152px; object-fit: contain;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 50% / 16px 16px;
+    margin-top: 10px;
+  }
+  .result .thumb { margin-top: 0; }
+
+  /* Linha do tempo */
+  .track {
+    position: relative; height: 38px; margin: 14px 8px 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    cursor: pointer; touch-action: none; user-select: none;
+  }
+  .track.audio { height: 56px; }
+  .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; pointer-events: none; }
+  .track .sel {
+    position: absolute; top: -1px; bottom: -1px;
+    background: rgba(0, 168, 132, .22);
+    border-top: 2px solid var(--accent);
+    border-bottom: 2px solid var(--accent);
+    pointer-events: none;
+  }
+  .track .handle {
+    position: absolute; top: -5px; bottom: -5px; width: 14px; margin-left: -7px;
+    background: var(--accent);
+    border-radius: 6px;
+    cursor: ew-resize;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+    transition: transform .1s, background .12s;
+  }
+  .track .handle:hover { transform: scaleX(1.12); background: var(--accent-hover); }
+  .track .handle::after {
+    content: ""; position: absolute; left: 4px; top: 11px; bottom: 11px; width: 4px;
+    border-left: 1.5px solid rgba(255, 255, 255, .85);
+    border-right: 1.5px solid rgba(255, 255, 255, .85);
+  }
+  .track .ph {
+    position: absolute; top: -7px; bottom: -7px; width: 2px; margin-left: -1px;
+    background: var(--fg); border-radius: 2px; pointer-events: none;
+    box-shadow: 0 0 6px rgba(0, 0, 0, .35);
+  }
+  .track .ph::before {
+    content: ""; position: absolute; top: -3px; left: -3px;
+    width: 8px; height: 8px; border-radius: 999px; background: var(--fg);
+  }
+  .times {
+    display: flex; justify-content: space-between;
+    font-size: 11.5px; color: var(--muted); margin: 0 8px 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .trim {
+    display: grid;
+    grid-template-columns: 52px auto 1fr;
+    gap: 8px 10px;
+    align-items: center;
+    margin-top: 8px;
+    padding: 10px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+  }
+  .trim-lbl { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .dur-badge {
+    font-size: 12px; font-weight: 600; color: var(--accent);
+    background: var(--accent-soft); padding: 4px 10px; border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+  }
+  .cursor-pill {
+    font-size: 12px; font-weight: 500; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Controle segmentado (Enquadramento) */
+  .seg {
+    display: inline-flex; padding: 3px; gap: 3px;
+    border: 1px solid var(--border); background: var(--surface-2);
+    border-radius: 11px;
+  }
+  .seg button {
+    border: none; padding: 6px 13px; border-radius: 8px;
+    background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600;
+    transition: background .15s, color .15s, box-shadow .15s;
+  }
+  .seg button.on {
+    background: var(--bg); color: var(--fg); box-shadow: var(--shadow-sm);
+  }
+
+  .summary {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; margin: 6px 0 8px;
+    font-size: 13px; color: var(--fg);
+  }
+
+  /* Matriz resolução × fps */
+  .grid-wrap { overflow-x: auto; padding-bottom: 4px; }
+  table.grid { border-collapse: separate; border-spacing: 4px; margin: 6px 0; font-size: 12px; }
+  table.grid th { color: var(--muted); font-weight: 600; padding: 3px 5px; text-align: center; font-variant-numeric: tabular-nums; }
+  table.grid th.side { text-align: right; padding-right: 8px; }
+  table.grid td button {
+    width: 56px; padding: 6px 0; border-radius: 8px;
+    border: 1.5px solid transparent;
+    font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;
+    background: transparent; color: var(--no);
+    transition: transform .1s, border-color .14s, background .14s, box-shadow .14s;
+  }
   table.grid td button.ok { background: var(--ok-bg); color: var(--fg); }
   table.grid td button.baja { background: var(--warn-bg); color: var(--fg); }
-  table.grid td button.no, table.grid td button.fuera { cursor: default; opacity: .6; }
-  table.grid td button.sel { border-color: var(--fg); font-weight: 700; }
-  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
-  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
-  .stale { color: var(--warn); font-size: 12.5px; font-weight: 600; }
-  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 8px; }
-  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
-  .status { font-size: 13px; margin: 6px 0 0; min-height: 18px; }
+  table.grid td button.ok:hover:not(:disabled), table.grid td button.baja:hover:not(:disabled) {
+    transform: translateY(-1px); border-color: var(--accent);
+  }
+  table.grid td button.no, table.grid td button.fuera { cursor: default; opacity: .55; }
+  table.grid td button.sel {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring);
+    font-weight: 700;
+  }
+  .sel-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: 10px;
+    background: var(--accent-soft); color: var(--fg);
+    font-size: 13px; font-weight: 600; margin: 4px 0 6px;
+  }
+  .legend {
+    display: flex; gap: 12px; flex-wrap: wrap;
+    font-size: 12px; color: var(--muted); margin-top: 4px;
+  }
+  .legend i {
+    display: inline-block; width: 12px; height: 12px; border-radius: 4px;
+    vertical-align: -2px; margin-right: 5px;
+  }
+  .stale {
+    color: var(--warn); background: var(--warn-bg);
+    border-radius: 10px; padding: 8px 12px;
+    font-size: 12.5px; font-weight: 600; margin: 8px 0;
+  }
+
+  /* Barra de progresso */
+  .bar {
+    height: 7px; background: var(--surface-2);
+    border-radius: 999px; overflow: hidden; margin-top: 10px;
+  }
+  .bar > div {
+    height: 100%; width: 0;
+    background: linear-gradient(90deg, var(--accent) 0%, #25d366 100%);
+    border-radius: 999px;
+    transition: width .22s ease;
+  }
+  .status { font-size: 13px; margin: 8px 0 0; min-height: 19px; color: var(--muted); font-weight: 500; }
+  .status.ok { color: var(--ok); }
   .status.err { color: var(--err); font-weight: 600; }
-  .result { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-  details { margin-top: 8px; }
-  summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
-  .logbox { max-height: 150px; overflow: auto; font: 11px/1.35 ui-monospace, Consolas, monospace; background: var(--bg); padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; margin-top: 6px; }
-  .logbox .e { color: var(--err); } .logbox .w { color: var(--warn); }
+
+  /* Card de resultado */
+  .result {
+    display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+    margin-top: 12px; padding: 14px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
+  }
+  .result-side { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
+  .result audio { width: 100%; height: 38px; }
+  .specs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .spec-chip {
+    font-size: 11.5px; font-weight: 500; color: var(--muted);
+    background: var(--surface); border: 1px solid var(--border);
+    padding: 3px 8px; border-radius: 7px; font-variant-numeric: tabular-nums;
+  }
+  .send-bar {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+  }
+  .send-bar select { flex: 1; min-width: 210px; }
+
+  /* Acordeões (Avançado e Ferramentas) */
+  details {
+    margin-top: 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    padding: 8px 12px;
+  }
+  summary {
+    cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 600;
+    list-style: none; display: flex; align-items: center; gap: 6px;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "▸"; font-size: 11px; transition: transform .15s; display: inline-block; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { margin-bottom: 8px; color: var(--fg); }
+
+  .logbox {
+    max-height: 150px; overflow: auto;
+    font: 11px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace;
+    background: var(--surface); border: 1px solid var(--border);
+    padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; margin-top: 8px;
+  }
+  .logbox .e { color: var(--err); }
+  .logbox .w { color: var(--warn); }
+
+  @media (max-width: 560px) {
+    .tabs { grid-template-columns: 1fr; }
+    .meta { grid-template-columns: 1fr; }
+    .trim { grid-template-columns: auto 1fr; }
+    .trim > :nth-child(3n) { grid-column: 1 / -1; }
+  }
   `;
 
   function h(tag, props, ...children) {
@@ -99,6 +596,76 @@
     for (const c of children.flat()) if (c != null) el.append(c.nodeType ? c : document.createTextNode(String(c)));
     return el;
   }
+
+  // Ícones SVG criados com createElementNS (100% compatível com Trusted Types)
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function svg(paths, size = 16, viewBox = "0 0 24 24", strokeWidth = 2) {
+    const el = document.createElementNS(SVG_NS, "svg");
+    el.setAttribute("width", String(size));
+    el.setAttribute("height", String(size));
+    el.setAttribute("viewBox", viewBox);
+    el.setAttribute("fill", "none");
+    el.setAttribute("stroke", "currentColor");
+    el.setAttribute("stroke-width", String(strokeWidth));
+    el.setAttribute("stroke-linecap", "round");
+    el.setAttribute("stroke-linejoin", "round");
+    el.setAttribute("aria-hidden", "true");
+    for (const d of paths) {
+      const p = document.createElementNS(SVG_NS, "path");
+      p.setAttribute("d", d);
+      el.append(p);
+    }
+    return el;
+  }
+
+  const ICONS = {
+    brand: () => svg([
+      "M11 5L6 9H2v6h4l5 4V5z",
+      "M15.54 8.46a5 5 0 0 1 0 7.07",
+      "M19.07 4.93a10 10 0 0 1 0 14.14",
+    ], 20, "0 0 24 24", 2.1),
+    video: () => svg([
+      "M23 7l-7 5 7 5V7z",
+      "M3 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+    ], 15),
+    image: () => svg([
+      "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+      "M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
+      "M21 15l-5-5L5 21",
+    ], 15),
+    mix: () => svg([
+      "M9 18V5l12-2v13",
+      "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+      "M18 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    ], 15),
+    upload: () => svg([
+      "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+      "M17 8l-5-5-5 5",
+      "M12 3v12",
+    ], 18),
+    check: () => svg(["M20 6L9 17l-5-5"], 15, "0 0 24 24", 2.4),
+    close: () => svg(["M18 6L6 18", "M6 6l12 12"], 17, "0 0 24 24", 2.2),
+    sun: () => svg([
+      "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+      "M12 2v2", "M12 20v2", "M4.93 4.93l1.41 1.41", "M17.66 17.66l1.41 1.41",
+      "M2 12h2", "M20 12h2", "M6.34 17.66l-1.41 1.41", "M19.07 4.93l-1.41 1.41",
+    ], 16),
+    moon: () => svg(["M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"], 16),
+    autoTheme: () => svg([
+      "M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9z",
+      "M12 3v18",
+    ], 16),
+    send: () => svg(["M22 2L11 13", "M22 2l-7 20-4-9-9-4 20-7z"], 15),
+    download: () => svg([
+      "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+      "M7 10l5 5 5-5",
+      "M12 15V3",
+    ], 15),
+    sparkles: () => svg([
+      "M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3z",
+      "M19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14z",
+    ], 15),
+  };
 
   function attachStyles(root) {
     try {
@@ -123,10 +690,10 @@
     const entries = stored && stored.length ? stored : WAAS.entries;
     const content = JSON.stringify({ exportado: new Date().toISOString(), version: WAAS.VERSION, ua: navigator.userAgent, entradas: entries }, null, 1);
     const blob = new Blob([content], { type: "application/json" });
-    const name = "audio-stickers-log-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".json";
+    const name = "figurinhas-com-audio-log-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".json";
     if (window.showSaveFilePicker) {
       try {
-        const handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "JSON Log", accept: { "application/json": [".json"] } }] });
+        const handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "Log JSON", accept: { "application/json": [".json"] } }] });
         const w = await handle.createWritable();
         await w.write(blob);
         await w.close();
@@ -144,7 +711,7 @@
 
   const fmtT = (t) => (t >= 60 ? Math.floor(t / 60) + ":" + (t % 60).toFixed(2).padStart(5, "0") : t.toFixed(2) + " s");
   const fmtB = (b) => (b >= 1e6 ? (b / 1e6).toFixed(2) + " MB" : Math.round(b / 1000) + " KB");
-  const isDark = () => {
+  const isSystemDark = () => {
     try {
       return document.body.classList.contains("dark") || document.documentElement.classList.contains("dark") ||
         matchMedia("(prefers-color-scheme: dark)").matches;
@@ -152,9 +719,9 @@
   };
   const store = {
     get(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sem armazenamento */ } },
   };
-  const baseName = (f) => (f && f.name.replace(/\.[^.]+$/, "")) || "sticker";
+  const baseName = (f) => (f && f.name.replace(/\.[^.]+$/, "")) || "figurinha";
 
   function mount() {
     if (document.getElementById("waas-root")) return;
@@ -162,9 +729,10 @@
     document.body.append(host);
     const root = host.attachShadow({ mode: "open" });
     attachStyles(root);
+    loadFallbackLocalFonts();
 
-    // Estado compartido: solo puede haber una operación a la vez en todo el panel.
-    const G = { busy: false, forms: [], refreshTabs: () => {} };
+    // Estado compartilhado: apenas uma operação ativa por vez em todo o painel.
+    const G = { busy: false, forms: [], waves: [], refreshTabs: () => {} };
     const setBusy = (b) => { G.busy = b; G.forms.forEach((f) => f.refresh()); G.refreshTabs(); };
     const run = async (name, fn) => {
       const ac = new AbortController();
@@ -173,43 +741,88 @@
       try { return await WAAS.run(name, () => fn(ac.signal)); } finally { G.abort = null; setBusy(false); }
     };
 
-    // ============================================================ línea de tiempo con asas
-    // kind "video": muestra el video y salta al cuadro donde quedan las asas.
-    // kind "audio": muestra la forma de onda; el reproductor queda oculto.
+    // ============================================================ linha do tempo com alças
+    // kind "video": exibe o vídeo e salta exatamente para o quadro das alças.
+    // kind "audio": exibe a forma de onda colorida; o player fica oculto.
     function makeTrimmer(kind, hint) {
       const isVideo = kind === "video";
       const media = isVideo ? h("video", { playsInline: true, preload: "auto" }) : h("audio", { preload: "auto" });
       const wave = isVideo ? null : h("canvas");
       const selBar = h("div", { class: "sel" });
-      const hS = h("div", { class: "handle", title: "Clip start (drag)" });
-      const hE = h("div", { class: "handle", title: "Clip end (drag)" });
+      const hS = h("div", { class: "handle", title: "Início do trecho (arraste)" });
+      const hE = h("div", { class: "handle", title: "Fim do trecho (arraste)" });
       const ph = h("div", { class: "ph" });
-      const track = h("div", { class: "track" + (isVideo ? "" : " audio"), title: "Click or drag to seek" }, wave, selBar, ph, hS, hE);
+      const track = h("div", { class: "track" + (isVideo ? "" : " audio"), title: "Clique ou arraste para mover o cursor" }, wave, selBar, ph, hS, hE);
       const tLeft = h("span"), tRight = h("span");
-      const playSegBtn = h("button", { class: "sec", textContent: "▶ Clip" });
-      const playCurBtn = h("button", { class: "sec", textContent: "▶ From cursor" });
-      const playEndBtn = h("button", { class: "sec", textContent: "▶ Clip end" });
-      const curLbl = h("span", { class: "muted grow", style: "text-align:right" });
+      const playSegBtn = h("button", { class: "sec", textContent: "▶ Trecho" });
+      const playCurBtn = h("button", { class: "sec", textContent: "▶ Do cursor" });
+      const playEndBtn = h("button", { class: "sec", textContent: "▶ Final" });
+      const curLbl = h("span", { class: "cursor-pill grow", style: "text-align:right" });
       const startNum = h("input", { type: "number", min: 0, step: 0.01 });
       const endNum = h("input", { type: "number", min: 0, step: 0.01 });
-      const startCur = h("button", { class: "sec", textContent: "⤓ cursor", title: "Set start to cursor position" });
-      const endCur = h("button", { class: "sec", textContent: "⤓ cursor", title: "Set end to cursor position" });
-      const lenLbl = h("span", { class: "muted" });
+      const startCur = h("button", { class: "sec", textContent: "⤓ usar cursor", title: "Definir início na posição do cursor" });
+      const endCur = h("button", { class: "sec", textContent: "⤓ usar cursor", title: "Definir fim na posição do cursor" });
+      const lenLbl = h("span", { class: "dur-badge" });
       const t = { start: 0, end: 0, playhead: 0, stopAt: null, dur: 0, offset: 0, url: null, peaks: null, peakMax: 1, muted: false };
       const listeners = new Set();
       const emit = () => listeners.forEach((fn) => fn());
       const mkStep = (txt, title, fn) => h("button", { class: "sec icon", textContent: txt, title, onclick: fn });
+
       const el = h("div", null,
         isVideo ? media : null, track, h("div", { class: "times" }, tLeft, tRight),
         h("div", { class: "row" }, playSegBtn, playCurBtn, playEndBtn, curLbl),
         h("div", { class: "trim" },
-          h("span", null, "Start"),
-          h("span", { class: "row", style: "margin:0" }, mkStep("−", "One frame back", () => setStart(t.start - FRAME)), startNum, mkStep("+", "One frame forward", () => setStart(t.start + FRAME))),
-          h("span", { class: "row", style: "margin:0" }, startCur),
-          h("span", null, "End"),
-          h("span", { class: "row", style: "margin:0" }, mkStep("−", "One frame back", () => setEnd(t.end - FRAME)), endNum, mkStep("+", "One frame forward", () => setEnd(t.end + FRAME))),
-          h("span", { class: "row", style: "margin:0" }, endCur, lenLbl)),
-        hint ? h("div", { class: "muted", style: "margin-top:6px" }, hint) : null);
+          h("span", { class: "trim-lbl" }, "Início"),
+          h("span", { class: "row", style: "margin:0;gap:5px" }, mkStep("−", "Voltar 1 quadro", () => setStart(t.start - FRAME)), startNum, mkStep("+", "Avançar 1 quadro", () => setStart(t.start + FRAME))),
+          h("span", { class: "row", style: "margin:0;justify-content:space-between" }, startCur, lenLbl),
+          h("span", { class: "trim-lbl" }, "Fim"),
+          h("span", { class: "row", style: "margin:0;gap:5px" }, mkStep("−", "Voltar 1 quadro", () => setEnd(t.end - FRAME)), endNum, mkStep("+", "Avançar 1 quadro", () => setEnd(t.end + FRAME))),
+          h("span", { class: "row", style: "margin:0" }, endCur)),
+        hint ? h("div", { class: "muted", style: "margin-top:8px" }, hint) : null);
+
+      const drawWave = () => {
+        if (!wave) return;
+        const w = track.clientWidth, hh = track.clientHeight;
+        if (!w) return;
+        const dpr = window.devicePixelRatio || 1;
+        wave.width = Math.round(w * dpr); wave.height = Math.round(hh * dpr);
+        const ctx = wave.getContext("2d");
+        ctx.clearRect(0, 0, wave.width, wave.height);
+        if (!t.peaks) return;
+        const cs = getComputedStyle(track);
+        const accentColor = cs.getPropertyValue("--accent").trim() || "#00a884";
+        const mutedColor = cs.getPropertyValue("--muted").trim() || "#667781";
+        const n = t.peaks.length;
+        const barW = Math.max(2, Math.round(2 * dpr));
+        const gap = Math.max(1, Math.round(1.5 * dpr));
+        const step = barW + gap;
+        const cols = Math.floor(wave.width / step);
+        const mid = wave.height / 2;
+        const norm = 1 / (t.peakMax || 1);
+        const d = t.dur || 1;
+        const sFrac = t.start / d;
+        const eFrac = t.end / d;
+        for (let c = 0; c < cols; c++) {
+          const frac = (c + 0.5) / cols;
+          const a = Math.floor((c / cols) * n), b = Math.max(a + 1, Math.floor(((c + 1) / cols) * n));
+          let p = 0;
+          for (let i = a; i < b && i < n; i++) if (t.peaks[i] > p) p = t.peaks[i];
+          const hgt = Math.max(3 * dpr, p * norm * (wave.height - 8 * dpr));
+          const inside = frac >= sFrac && frac <= eFrac;
+          ctx.fillStyle = inside ? accentColor : mutedColor;
+          ctx.globalAlpha = inside ? 0.88 : 0.34;
+          const x = c * step;
+          const y = mid - hgt / 2;
+          if (ctx.roundRect) {
+            ctx.beginPath();
+            ctx.roundRect(x, y, barW, hgt, barW / 2);
+            ctx.fill();
+          } else {
+            ctx.fillRect(x, y, barW, hgt);
+          }
+        }
+        ctx.globalAlpha = 1;
+      };
 
       const layout = () => {
         const d = t.dur || 1;
@@ -221,34 +834,18 @@
         ph.style.left = pct(t.playhead);
         tLeft.textContent = "0 s";
         tRight.textContent = fmtT(t.dur);
-        curLbl.textContent = "cursor " + fmtT(t.playhead);
+        curLbl.textContent = "Cursor: " + fmtT(t.playhead);
         if (root.activeElement !== startNum) startNum.value = t.start.toFixed(2);
         if (root.activeElement !== endNum) endNum.value = t.end.toFixed(2);
-        lenLbl.textContent = "duration " + fmtT(t.end - t.start);
+        lenLbl.textContent = "Duração: " + fmtT(t.end - t.start);
+        if (wave && t.peaks) drawWave();
       };
+      if (wave) {
+        G.waves.push(drawWave);
+        if (typeof ResizeObserver !== "undefined") new ResizeObserver(drawWave).observe(track);
+      }
 
-      const drawWave = () => {
-        if (!wave) return;
-        const w = track.clientWidth, hh = track.clientHeight;
-        if (!w) return;
-        const dpr = window.devicePixelRatio || 1;
-        wave.width = Math.round(w * dpr); wave.height = Math.round(hh * dpr);
-        const ctx = wave.getContext("2d");
-        ctx.clearRect(0, 0, wave.width, wave.height);
-        if (!t.peaks) return;
-        ctx.fillStyle = getComputedStyle(track).getPropertyValue("--muted").trim() || "#667781";
-        const n = t.peaks.length, cols = wave.width, mid = wave.height / 2, norm = 1 / (t.peakMax || 1);
-        for (let x = 0; x < cols; x++) {
-          const a = Math.floor((x / cols) * n), b = Math.max(a + 1, Math.floor(((x + 1) / cols) * n));
-          let p = 0;
-          for (let i = a; i < b && i < n; i++) if (t.peaks[i] > p) p = t.peaks[i];
-          const hgt = Math.max(1, p * norm * (wave.height - 4));
-          ctx.fillRect(x, mid - hgt / 2, 1, hgt);
-        }
-      };
-      if (wave && typeof ResizeObserver !== "undefined") new ResizeObserver(drawWave).observe(track);
-
-      // Saltos encadenados: el siguiente se pide cuando terminó el anterior (arrastre fluido).
+      // Saltos encadeados: o próximo é disparado quando o anterior termina (arrasto fluido).
       let seeking = false, pendingSeek = null;
       const seekTo = (x) => { pendingSeek = x; if (!seeking) doSeek(); };
       const doSeek = () => {
@@ -302,6 +899,10 @@
       endCur.addEventListener("click", () => setEnd(t.playhead));
 
       let raf = 0;
+      const setPlayingUi = (on) => {
+        playSegBtn.classList.toggle("playing", on);
+        playSegBtn.textContent = on ? "■ Parar" : "▶ Trecho";
+      };
       const tick = () => {
         t.playhead = Math.max(0, media.currentTime - t.offset);
         layout();
@@ -312,6 +913,7 @@
         cancelAnimationFrame(raf);
         if (!media.paused) media.pause();
         t.stopAt = null;
+        setPlayingUi(false);
       }
       const play = (from, to, muted = t.muted) => {
         stop();
@@ -319,8 +921,9 @@
         media.muted = muted;
         seeking = false; pendingSeek = null;
         media.currentTime = t.offset + from;
-        return media.play().then(() => { raf = requestAnimationFrame(tick); }).catch((e) => log("warn", "ui:reproducir", e));
+        return media.play().then(() => { setPlayingUi(true); raf = requestAnimationFrame(tick); }).catch((e) => log("warn", "ui:reproducir", e));
       };
+      media.addEventListener("ended", () => setPlayingUi(false));
       const toggleRange = (from, to) => { if (!media.paused) stop(); else play(from, to); };
       playSegBtn.addEventListener("click", () => toggleRange(t.start, t.end));
       playCurBtn.addEventListener("click", () => toggleRange(t.playhead >= t.start && t.playhead < t.end - 0.1 ? t.playhead : t.start, t.end));
@@ -359,45 +962,85 @@
       };
     }
 
-    // ============================================================ secciones comunes
-    const section = (n, title, ...body) => h("section", { class: "off" }, h("h3", null, h("span", { class: "n" }, String(n)), title), ...body);
+    // ============================================================ seções comuns
+    const section = (n, title, ...body) => {
+      const badge = h("span", { class: "n" }, String(n));
+      const el = h("section", { class: "off" }, h("h3", null, badge, title), ...body);
+      el._num = String(n);
+      el._badge = badge;
+      el._setDone = (done) => {
+        el.classList.toggle("done", done);
+        badge.textContent = done ? "✓" : el._num;
+      };
+      return el;
+    };
 
-    // Selector de archivo: botón + texto de estado.
+    // Seletor de arquivo com suporte a clique e arrastar e soltar (drag & drop).
     function makePicker(label, accept, hint) {
       const input = h("input", { type: "file", accept, style: "display:none" });
+      const iconBox = h("div", { class: "dz-icon" }, ICONS.upload());
+      const info = h("div", { class: "dz-info" }, hint);
+      const sub = h("div", { class: "dz-sub" }, "Clique no botão ou arraste e solte o arquivo aqui.");
       const btn = h("button", { class: "act", textContent: label });
-      const info = h("span", { class: "muted" }, hint);
+      const zone = h("div", { class: "dropzone" }, iconBox, h("div", { class: "dz-body" }, info, sub), btn, input);
+      let pickCb = null;
+
       btn.addEventListener("click", () => input.click());
+      input.addEventListener("change", () => {
+        const f = input.files && input.files[0];
+        input.value = "";
+        if (f && pickCb) pickCb(f);
+      });
+
+      const stopEv = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+      zone.addEventListener("dragenter", (ev) => { stopEv(ev); if (!G.busy) zone.classList.add("drag"); });
+      zone.addEventListener("dragover", (ev) => { stopEv(ev); if (!G.busy) zone.classList.add("drag"); });
+      zone.addEventListener("dragleave", (ev) => { stopEv(ev); if (!zone.contains(ev.relatedTarget)) zone.classList.remove("drag"); });
+      zone.addEventListener("drop", (ev) => {
+        stopEv(ev);
+        zone.classList.remove("drag");
+        if (G.busy) return;
+        const f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+        if (f && pickCb) pickCb(f);
+      });
+
+      const setState = (state, mainText, subText) => {
+        zone.classList.toggle("loaded", state === "loaded");
+        zone.classList.toggle("error", state === "error");
+        info.textContent = mainText;
+        sub.textContent = subText != null ? subText : (state === "loaded" ? "Arraste outro arquivo ou clique em Trocar para substituir." : "Clique no botão ou arraste e solte o arquivo aqui.");
+        btn.className = state === "loaded" ? "sec" : "act";
+        btn.textContent = state === "loaded" ? "Trocar arquivo" : label;
+        iconBox.textContent = "";
+        iconBox.append(state === "loaded" ? ICONS.check() : ICONS.upload());
+      };
+
       return {
-        el: h("div", { class: "row" }, btn, info, input), btn, info,
-        onPick: (fn) => input.addEventListener("change", () => {
-          const f = input.files && input.files[0];
-          input.value = "";
-          if (f) fn(f);
-        }),
+        el: zone, btn, info, setState,
+        onPick: (fn) => { pickCb = fn; },
       };
     }
 
-    // Sección de audio aparte (pestañas 2 y 3): archivo + tramo con forma de onda.
+    // Seção de áudio separado (abas 2 e 3): arquivo + trecho com forma de onda.
     function makeAudioSource(onChange) {
-      const picker = makePicker("Choose audio…", "audio/*,video/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.mp4,.mov,.webm",
-        "MP3, M4A, OGG, WAV… or a video to extract sound from.");
-      const trimmer = makeTrimmer("audio", "Choose start and end times. Drag the handles or enter seconds.");
-      const wrap = h("div", { style: "display:none" }, trimmer.el);
+      const picker = makePicker("Escolher áudio…", "audio/*,video/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.mp4,.mov,.webm",
+        "MP3, M4A, OGG, WAV… ou um vídeo para extrair o som.");
+      const trimmer = makeTrimmer("audio", "Defina o início e o fim. Arraste as alças verdes ou digite os segundos.");
+      const wrap = h("div", { style: "display:none;margin-top:8px" }, trimmer.el);
       const s = { file: null };
       picker.onPick(async (f) => {
-        picker.info.textContent = "Reading " + f.name + "…";
+        picker.setState("idle", "Lendo " + f.name + "…", "Decodificando trilha de áudio…");
         await run("audio", async () => {
           try {
             const a = await WAAS.probeAudio(f);
             s.file = f;
             trimmer.load(f, { duration: a.duration, peaks: a.peaks, peakMax: a.peakMax });
             wrap.style.display = "";
-            picker.info.textContent = `${f.name} · ${fmtT(a.duration)}${a.peakMax < 0.001 ? " · appears to have no sound" : ""}`;
+            picker.setState("loaded", f.name, `${fmtT(a.duration)}${a.peakMax < 0.001 ? " · parece não ter som" : " · áudio pronto"}`);
             log("info", "ui:audio-elegido", { nombre: f.name, tipo: f.type, bytes: f.size, duracion: a.duration, canales: a.channels, pico: +a.peakMax.toFixed(4) });
           } catch (e) {
             log("error", "ui:audio-error", e);
-            picker.info.textContent = "Could not read: " + e.message;
+            picker.setState("error", "Não foi possível ler: " + e.message, "Tente outro arquivo de áudio ou vídeo com som.");
             s.file = null;
             trimmer.clear();
             wrap.style.display = "none";
@@ -414,37 +1057,33 @@
       };
     }
 
-    // Formato: encuadre + (opcional) tabla de resolución × fps.
-    // getParams() devuelve { visual, audio, fit } o null si faltan datos.
+    // Formato: enquadramento + tabela (opcional) de resolução × fps.
     function makeFormat({ getParams, grid = true, sync = true, still = false, extras = [] }) {
       const f = { mode: "ajustar", an: null, anKey: null, sel: null };
-      const segAjustar = h("button", { textContent: "Fit (transparent edges)", class: "on" });
-      const segRecortar = h("button", { textContent: "Crop (fill frame)" });
-      const calcBtn = h("button", { class: "act", textContent: "Calculate options" });
+      const segAjustar = h("button", { textContent: "Ajustar (bordas transparentes)", class: "on" });
+      const segRecortar = h("button", { textContent: "Recortar (preencher quadro)" });
+      const calcBtn = h("button", { class: "act" }, ICONS.sparkles(), "Calcular opções");
       const calcInfo = h("span", { class: "muted" });
-      const staleLbl = h("div", { class: "stale", style: "display:none" }, "Something changed: recalculate options.");
-      // Barra propia del cálculo (la de "Crear y enviar" es solo para crear).
+      const staleLbl = h("div", { class: "stale", style: "display:none" }, "Algo mudou: recalcule as opções para atualizar a tabela.");
       const calcBarIn = h("div");
       const calcBar = h("div", { class: "bar", style: "display:none" }, calcBarIn);
-      const gridHost = h("div");
-      const selLbl = h("div", { class: "row", style: "font-weight:600" });
+      const gridHost = h("div", { class: "grid-wrap" });
+      const selLbl = h("div", { class: "sel-pill", style: "display:none" });
       const legend = h("div", { class: "legend" },
-        h("span", null, h("i", { style: "background:var(--ok-bg);border:1px solid var(--ok)" }), "fits"),
-        h("span", null, h("i", { style: "background:var(--warn-bg);border:1px solid var(--warn)" }), "fits with lower quality"),
-        h("span", null, h("i", { style: "border:1px solid var(--line)" }), "✕ over 1 MB (WhatsApp rejects it)"),
-        h("span", null, "★ recommended · values in KB"));
+        h("span", null, h("i", { style: "background:var(--ok-bg);border:1px solid var(--ok)" }), "cabe"),
+        h("span", null, h("i", { style: "background:var(--warn-bg);border:1px solid var(--warn)" }), "cabe com menos qualidade"),
+        h("span", null, h("i", { style: "border:1px solid var(--border-strong)" }), "✕ passa de 1 MB (o WhatsApp recusa)"),
+        h("span", null, "★ recomendado · valores em KB"));
       const syncNum = h("input", { type: "number", min: 0, max: 1000, step: 10, value: store.get("waas-compensacion-ms", 0) });
       syncNum.addEventListener("change", () => { store.set("waas-compensacion-ms", +syncNum.value || 0); api.onUpdate(); });
       const stillChk = h("input", { type: "checkbox", onchange: () => api.onUpdate() });
       const advRows = [];
-      if (sync) advRows.push(h("div", { class: "row" }, h("span", null, "Sync offset (ms)"), syncNum,
-        h("span", { class: "muted" }, "Usually 0. If audio lags on some phones, the image will wait this long.")));
-      if (still) advRows.push(h("label", { class: "chk" }, stillChk, h("span", null, "Send as still image (experimental)",
-        h("div", { class: "muted" }, "By default, the image is sent as a single-frame animated sticker lasting as long as the audio, matching known sound stickers. Check this to test if WhatsApp also plays sound on a still sticker."))));
-      const advanced = advRows.length ? h("details", null, h("summary", null, "Advanced"), ...advRows) : null;
+      if (sync) advRows.push(h("div", { class: "row" }, h("span", { style: "font-weight:500" }, "Compensação de sincronia (ms)"), syncNum,
+        h("span", { class: "muted" }, "Normalmente 0. Se o áudio atrasar em alguns celulares, a imagem aguarda esse tempo.")));
+      if (still) advRows.push(h("label", { class: "chk" }, stillChk, h("span", null, "Enviar como imagem estática (experimental)",
+        h("div", { class: "muted" }, "Por padrão, a imagem é enviada como figurinha animada de 1 quadro com a duração do áudio, no mesmo formato das figurinhas oficiais. Marque para testar como figurinha fixa."))));
+      const advanced = advRows.length ? h("details", null, h("summary", null, "Opções avançadas"), ...advRows) : null;
 
-      // Clave del análisis: solo lo que cambia los cuadros del sticker. El audio se sube aparte (no
-      // suma al peso del sticker), así que solo cuenta su duración cuando la animación se ajusta a él.
       const fileId = (x) => (x ? x.name + "|" + x.size + "|" + x.lastModified : "");
       const key = () => {
         const p = getParams();
@@ -453,15 +1092,20 @@
         const followsAudio = v.kind === "image" || p.fit !== "independiente";
         return JSON.stringify([v.kind, fileId(v.file), v.start, v.dur, followsAudio ? p.fit : "", followsAudio ? +p.audio.dur.toFixed(3) : "", f.mode]);
       };
-      // Clave del resultado: todo lo que cambia el sticker o su audio (el paquete y el autor se aplican al enviar).
       const fullKey = () => {
         const p = getParams();
         if (!p) return null;
         return JSON.stringify([key(), fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.dur.toFixed(3), p.fit, f.sel, api.options()]);
       };
       const fresh = () => !!f.an && f.anKey === key();
-      const CALC_HINT = "Reads the clip once and estimates the size of each combination.";
-      const reset = () => { if (f.an) WAAS.release(f.an); f.an = null; f.sel = null; gridHost.textContent = ""; selLbl.textContent = ""; calcInfo.textContent = CALC_HINT; };
+      const CALC_HINT = "Lê o trecho uma única vez e estima o peso de cada combinação.";
+      const reset = () => {
+        if (f.an) WAAS.release(f.an);
+        f.an = null; f.sel = null;
+        gridHost.textContent = "";
+        selLbl.textContent = ""; selLbl.style.display = "none";
+        calcInfo.textContent = CALC_HINT;
+      };
       calcInfo.textContent = CALC_HINT;
 
       const renderGrid = () => {
@@ -476,9 +1120,9 @@
           const isSel = f.sel && f.sel.side === side && f.sel.fps === fps;
           const can = !!c && (c.estado === "ok" || c.estado === "baja");
           const label = !c || c.estado === "fuera" ? "·" : c.estado === "no" ? "✕" : (isAuto ? "★" : "") + Math.round(c.est / 1000);
-          const title = !c || c.estado === "fuera" ? "Not available for this clip"
-            : c.estado === "no" ? `≈ ${fmtB(c.estMin)} even at minimum quality: exceeds 1 MB`
-            : c.estado === "baja" ? `≈ ${fmtB(c.est)} at normal quality: quality will be lowered to fit`
+          const title = !c || c.estado === "fuera" ? "Indisponível para este trecho"
+            : c.estado === "no" ? `≈ ${fmtB(c.estMin)} mesmo na qualidade mínima: ultrapassa 1 MB`
+            : c.estado === "baja" ? `≈ ${fmtB(c.est)} na qualidade normal: a qualidade será reduzida para caber`
             : `≈ ${fmtB(c.est)}`;
           return h("td", null, h("button", {
             class: (c ? c.estado : "fuera") + (isSel ? " sel" : ""), textContent: label, title, disabled: !can,
@@ -487,7 +1131,10 @@
         })));
         gridHost.append(h("table", { class: "grid" }, thead, rows));
         const c = f.sel && an.cells.find((x) => x.side === f.sel.side && x.fps === f.sel.fps);
-        selLbl.textContent = c ? `Selected: ${c.side} px · ${c.fps} fps · ≈ ${fmtB(c.est)}${c.estado === "baja" ? " (lower quality)" : ""}` : "No combination fits under 1 MB: shorten the clip.";
+        selLbl.style.display = "";
+        selLbl.textContent = c
+          ? `Selecionado: ${c.side} px · ${c.fps} fps · ≈ ${fmtB(c.est)}${c.estado === "baja" ? " (qualidade reduzida)" : ""}`
+          : "Nenhuma combinação cabe em menos de 1 MB: encurte o trecho.";
       };
 
       segAjustar.addEventListener("click", () => { f.mode = "ajustar"; api.onUpdate(); });
@@ -505,17 +1152,17 @@
           }));
           f.an = an; f.anKey = k;
           f.sel = an.auto ? { side: an.auto.side, fps: an.auto.fps } : null;
-          calcInfo.textContent = `Ready in ${(an.ms / 1000).toFixed(1)} s. Pick a cell (★ = recommended).`;
+          calcInfo.textContent = `Pronto em ${(an.ms / 1000).toFixed(1)} s. Escolha uma célula (★ = recomendado).`;
           renderGrid();
         } catch (e) {
-          calcInfo.textContent = e.name === "AbortError" ? "Cancelled" : "Error: " + e.message;
+          calcInfo.textContent = e.name === "AbortError" ? "Cancelado" : "Erro: " + e.message;
         }
         api.setProgress(0);
         api.onUpdate();
       });
 
-      const body = [...extras, h("div", { class: "row" }, h("span", null, "Framing"), h("span", { class: "seg" }, segAjustar, segRecortar))];
-      if (grid) body.push(h("div", { class: "row" }, calcBtn, calcInfo), calcBar, staleLbl, gridHost, selLbl, legend);
+      const body = [...extras, h("div", { class: "row" }, h("span", { style: "font-weight:500" }, "Enquadramento"), h("span", { class: "seg" }, segAjustar, segRecortar))];
+      if (grid) body.push(h("div", { class: "row", style: "margin-top:10px" }, calcBtn, calcInfo), calcBar, staleLbl, gridHost, selLbl, legend);
       if (advanced) body.push(advanced);
 
       const api = {
@@ -533,12 +1180,10 @@
           segAjustar.classList.toggle("on", f.mode === "ajustar");
           segRecortar.classList.toggle("on", f.mode === "recortar");
         },
-        // ¿Se puede crear ya? Con tabla hace falta haber calculado y elegido una casilla.
         get ready() { return grid ? fresh() && !!f.sel : !!getParams(); },
         reset,
         fullKey,
         options: () => ({ syncMs: sync ? +syncNum.value || 0 : 0, still: still && stillChk.checked }),
-        // Devuelve el análisis y la combinación para crear. Sin tabla se analiza en el momento.
         async prepare(signal, onProgress) {
           const p = getParams();
           if (grid) return { an: f.an, side: f.sel.side, fps: f.sel.fps, audio: p.audio, temp: false };
@@ -549,43 +1194,62 @@
       return api;
     }
 
-    // Crear y enviar: datos del paquete, creación, vista previa y envío.
+    // Criar e enviar: metadados do pacote, geração, prévia e envio.
     function makeCreate({ fmt, getBase }) {
       const META_KEY = "waas-metadatos";
-      const packInput = h("input", { type: "text", maxLength: 128, placeholder: "e.g. My memes" });
-      const authorInput = h("input", { type: "text", maxLength: 128, placeholder: "e.g. your name or handle" });
+      const packInput = h("input", { type: "text", maxLength: 128, placeholder: "Ex.: Meus memes" });
+      const authorInput = h("input", { type: "text", maxLength: 128, placeholder: "Ex.: seu nome ou @perfil" });
       const loadMeta = () => { const m = store.get(META_KEY, {}) || {}; packInput.value = m.paquete || ""; authorInput.value = m.autor || ""; };
       const saveMeta = () => store.set(META_KEY, { paquete: packInput.value, autor: authorInput.value });
       loadMeta();
       packInput.addEventListener("change", saveMeta);
       authorInput.addEventListener("change", saveMeta);
-      const createBtn = h("button", { class: "act", textContent: "Create sticker" });
-      const cancelBtn = h("button", { class: "sec", textContent: "Cancel", style: "display:none" });
+      const createBtn = h("button", { class: "act", textContent: "Criar figurinha" });
+      const cancelBtn = h("button", { class: "sec", textContent: "Cancelar", style: "display:none" });
       const barIn = h("div");
       const status = h("div", { class: "status" });
-      const resImg = h("img", { class: "thumb", alt: "sticker preview" });
+      const resImg = h("img", { class: "thumb", alt: "Prévia da figurinha" });
       const resAudio = h("audio", { controls: true });
-      const resInfo = h("div", { class: "muted", style: "max-width:380px" });
-      const togetherBtn = h("button", { class: "sec", textContent: "▶ Preview together" });
+      const resSpecs = h("div", { class: "specs" });
+      const togetherBtn = h("button", { class: "sec", textContent: "▶ Testar juntos" });
       const destSel = h("select", null,
-        h("option", { value: "abierto-solo", textContent: "Send to open chat" }),
-        h("option", { value: "abierto", textContent: "Send to open chat & open Forward" }),
-        h("option", { value: "propio", textContent: "Save to self chat (You) & open Forward" }));
-      const sendBtn = h("button", { class: "act", textContent: "Send" });
-      const dlBtn = h("button", { class: "sec", textContent: "Download .webp & .ogg" });
+        h("option", { value: "abierto-solo", textContent: "Enviar na conversa aberta" }),
+        h("option", { value: "abierto", textContent: "Enviar na conversa aberta e abrir Encaminhar" }),
+        h("option", { value: "propio", textContent: "Salvar na conversa própria (Você) e abrir Encaminhar" }));
+      const sendBtn = h("button", { class: "act" }, ICONS.send(), "Enviar figurinha");
+      const dlBtn = h("button", { class: "sec" }, ICONS.download(), "Baixar .webp e .ogg");
       const staleNote = h("div", { class: "stale", style: "display:none;margin-top:8px" },
-        "Something changed after creating this sticker. Click «Recreate sticker»; if you send it now, the previous version will be sent.");
-      const resultBox = h("div", { class: "result" }, resImg, h("div", null, resAudio, h("div", { class: "row" }, togetherBtn), resInfo));
+        "Algo mudou após criar esta figurinha. Clique em «Recriar figurinha»; se enviar agora, será enviada a versão anterior.");
+      const resultBox = h("div", { class: "result" },
+        resImg,
+        h("div", { class: "result-side" }, resAudio, h("div", { class: "row", style: "margin:0" }, togetherBtn), resSpecs));
       const result = h("div", { style: "display:none" }, staleNote, resultBox,
-        h("div", { class: "row", style: "margin-top:10px" }, destSel, sendBtn, dlBtn));
+        h("div", { class: "send-bar" }, destSel, sendBtn, dlBtn));
       const c = { result: null, key: null, urls: [] };
-      const setStatus = (txt, frac, isErr) => {
+      const setStatus = (txt, frac, kind = "") => {
         status.textContent = txt || "";
-        status.className = "status" + (isErr ? " err" : "");
+        status.className = "status" + (kind === true || kind === "err" ? " err" : kind === "ok" ? " ok" : "");
         if (frac != null) barIn.style.width = Math.round(frac * 100) + "%";
       };
       const revoke = () => { c.urls.forEach((u) => URL.revokeObjectURL(u)); c.urls = []; };
       const clear = () => { c.result = null; c.key = null; result.style.display = "none"; revoke(); setStatus("", 0); };
+
+      const renderSpecs = (i) => {
+        resSpecs.textContent = "";
+        const chips = [];
+        if (Math.abs(i.duracion - i.duracionAudio) > 0.05) {
+          chips.push(`Imagem ${fmtT(i.duracion)}`, `Áudio ${fmtT(i.duracionAudio)}`);
+        } else {
+          chips.push(fmtT(i.duracion));
+        }
+        chips.push(`${i.lado} px`);
+        if (i.fps) chips.push(`${i.fps} fps`);
+        if (!i.isAnimated) chips.push("Estática");
+        chips.push(`Qualidade ${Math.round(i.calidad * 100)}%`);
+        chips.push(`WebP ${fmtB(i.webpBytes)}`);
+        chips.push(`Áudio ${fmtB(i.oggBytes)} · ${i.audioKbps} kbps`);
+        for (const txt of chips) resSpecs.append(h("span", { class: "spec-chip" }, txt));
+      };
 
       createBtn.addEventListener("click", async () => {
         if (!fmt.ready) return;
@@ -610,21 +1274,16 @@
           const u1 = URL.createObjectURL(res.webp), u2 = URL.createObjectURL(res.ogg);
           c.urls.push(u1, u2);
           resImg.src = u1; resAudio.src = u2;
-          const i = res.info;
-          const durTxt = Math.abs(i.duracion - i.duracionAudio) > 0.05 ? `image ${fmtT(i.duracion)} · audio ${fmtT(i.duracionAudio)}` : fmtT(i.duracion);
-          resInfo.textContent = `${durTxt} · ${i.lado} px${i.fps ? " · " + i.fps + " fps" : ""}${i.isAnimated ? "" : " · still"} · quality ${Math.round(i.calidad * 100)} · sticker ${fmtB(i.webpBytes)}${i.estimado ? " (est. " + fmtB(i.estimado) + ")" : ""} · audio ${fmtB(i.oggBytes)} at ${i.audioKbps} kbps`;
+          renderSpecs(res.info);
           result.style.display = "";
-          setStatus("Sticker ready. Check the preview and send it.", 1);
+          setStatus("Figurinha pronta! Confira a prévia abaixo e envie.", 1, "ok");
         } catch (e) {
-          setStatus(e.name === "AbortError" ? "Cancelled" : "Error: " + e.message, 0, e.name !== "AbortError");
+          setStatus(e.name === "AbortError" ? "Cancelado" : "Erro: " + e.message, 0, e.name !== "AbortError");
         }
-        // run() desbloquea el panel antes de que el resultado quede guardado: se refresca otra vez aquí
-        // (sin esto, el botón Enviar quedaba gris hasta cambiar de pestaña).
         api.onUpdate();
       });
       cancelBtn.addEventListener("click", () => { if (G.abort) G.abort.abort(); });
 
-      // Reproduce la animación desde el principio junto con el audio, como al tocar el sticker.
       togetherBtn.addEventListener("click", () => {
         if (!c.result) return;
         const u = resImg.src;
@@ -639,7 +1298,6 @@
         const dest = destSel.value;
         try {
           await run("enviar", async () => {
-            // Aplica el paquete y el autor escritos ahora (pueden haber cambiado después de crear).
             const i = c.result.info;
             if (packInput.value.trim() !== (i.paquete || "") || authorInput.value.trim() !== (i.autor || "")) {
               c.result.webp = await WAAS.retagWebp(c.result.webp, { packName: packInput.value, publisher: authorInput.value, soundSha: i.soundSha256 });
@@ -653,12 +1311,13 @@
               onProgress: (t) => setStatus(t),
             });
           });
-          setStatus(dest === "abierto-solo" ? "Sent." : "Sent. Choose which chats to forward it to in the dialog.", 1);
+          setStatus(dest === "abierto-solo" ? "Enviada com sucesso!" : "Enviada! Escolha para quais conversas encaminhar na janela do WhatsApp.", 1, "ok");
           api.onSent();
         } catch (e) {
-          setStatus("Send error: " + e.message, 0, true);
+          setStatus("Erro ao enviar: " + e.message, 0, true);
         }
       });
+
       dlBtn.addEventListener("click", () => {
         if (!c.result) return;
         const base = getBase();
@@ -670,9 +1329,14 @@
       const api = {
         body: [
           h("div", null,
-            h("div", { class: "muted" }, "Sticker metadata (optional): WhatsApp shows this below the sticker. Saved automatically."),
-            h("div", { class: "meta" }, h("span", null, "Pack"), packInput, h("span", null, "Author"), authorInput)),
-          h("div", { class: "row" }, createBtn, cancelBtn), h("div", { class: "bar" }, barIn), status, result,
+            h("div", { class: "muted" }, "Metadados da figurinha (opcional): exibidos pelo WhatsApp abaixo da figurinha e salvos automaticamente."),
+            h("div", { class: "meta" },
+              h("label", { class: "field" }, h("span", { class: "field-lbl" }, "Nome do pacote"), packInput),
+              h("label", { class: "field" }, h("span", { class: "field-lbl" }, "Autor"), authorInput))),
+          h("div", { class: "row" }, createBtn, cancelBtn),
+          h("div", { class: "bar" }, barIn),
+          status,
+          result,
         ],
         onSent: () => {},
         onUpdate: () => {},
@@ -681,7 +1345,7 @@
         refresh() {
           const stale = !!c.result && c.key !== fmt.fullKey();
           const done = !!c.result && !stale;
-          createBtn.textContent = done ? "✓ Sticker created" : c.result ? "Recreate sticker" : "Create sticker";
+          createBtn.textContent = done ? "✓ Figurinha criada" : c.result ? "Recriar figurinha" : "Criar figurinha";
           createBtn.disabled = G.busy || !fmt.ready || done;
           staleNote.style.display = stale ? "" : "none";
           resultBox.style.opacity = stale ? ".45" : "";
@@ -693,20 +1357,27 @@
       return api;
     }
 
-    // Arma un formulario completo a partir de sus secciones de origen.
-    function makeForm({ id, title, desc, sources, fmt, getBase, onShow, stop }) {
+    // Monta um formulário completo a partir das seções de origem.
+    function makeForm({ id, title, icon, desc, sources, fmt, getBase, onShow, stop }) {
       const create = makeCreate({ fmt, getBase });
       let n = 0;
       const secs = sources.map((s) => section(++n, s.title, ...s.body));
-      const secFmt = section(++n, "Format", ...fmt.body);
-      const secCreate = section(++n, "Create & send", ...create.body);
-      const el = h("div", { style: "display:none" }, h("div", { class: "muted tabdesc" }, desc), ...secs, secFmt, secCreate);
+      const secFmt = section(++n, "Formato e qualidade", ...fmt.body);
+      const secCreate = section(++n, "Criar e enviar", ...create.body);
+      const el = h("div", { style: "display:none" }, h("div", { class: "tabdesc" }, desc), ...secs, secFmt, secCreate);
       const form = {
-        id, title, el, create, stop,
+        id, title, icon, el, create, stop,
         refresh() {
-          sources.forEach((s, i) => secs[i].classList.toggle("off", G.busy || (s.enabled ? !s.enabled() : false)));
-          secFmt.classList.toggle("off", !sources.every((s) => s.ready()));
+          sources.forEach((s, i) => {
+            const ready = s.ready();
+            secs[i].classList.toggle("off", G.busy || (s.enabled ? !s.enabled() : false));
+            secs[i]._setDone(ready);
+          });
+          const allSourcesReady = sources.every((s) => s.ready());
+          secFmt.classList.toggle("off", !allSourcesReady);
+          secFmt._setDone(allSourcesReady && fmt.ready);
           secCreate.classList.toggle("off", !fmt.ready && !create.hasResult);
+          secCreate._setDone(create.hasResult);
           fmt.refresh();
           create.refresh();
         },
@@ -719,10 +1390,10 @@
       return form;
     }
 
-    // ============================================================ pestaña 1: video con su sonido
+    // ============================================================ aba 1: vídeo com som
     function videoForm() {
-      const picker = makePicker("Choose video…", "video/*,.mov,.mp4,.webm,.mkv", "Any video with sound.");
-      const trimmer = makeTrimmer("video", "Drag the green handles: the video shows the exact frame. Click or drag the bar to seek.");
+      const picker = makePicker("Escolher vídeo…", "video/*,.mov,.mp4,.webm,.mkv", "Qualquer vídeo com som (MP4, MOV, WebM, MKV).");
+      const trimmer = makeTrimmer("video", "Arraste as alças verdes: o vídeo mostra o quadro exato. Clique ou arraste na barra para navegar.");
       const s = { file: null };
       const changed = () => form.refresh();
       const fmt = makeFormat({
@@ -735,17 +1406,17 @@
         trimmer.stop();
         fmt.reset();
         form.create.clear();
-        picker.info.textContent = "Reading " + f.name + "…";
+        picker.setState("idle", "Lendo " + f.name + "…", "Carregando metadados do vídeo…");
         await run("video", async () => {
           try {
             const meta = await WAAS.probeVideo(f);
             s.file = f;
             trimmer.load(f, meta);
-            picker.info.textContent = `${f.name} · ${fmtT(meta.duration)} · ${meta.width}×${meta.height}`;
+            picker.setState("loaded", f.name, `${fmtT(meta.duration)} · ${meta.width}×${meta.height}`);
             log("info", "ui:video-elegido", { nombre: f.name, tipo: f.type, bytes: f.size, ...meta });
           } catch (e) {
             log("error", "ui:video-error", e);
-            picker.info.textContent = "Could not read: " + e.message;
+            picker.setState("error", "Não foi possível ler: " + e.message, "Tente outro vídeo (MP4/WebM).");
             s.file = null;
             trimmer.clear();
           }
@@ -754,22 +1425,22 @@
       });
       trimmer.onChange(changed);
       const form = makeForm({
-        id: "video", title: "Video",
-        desc: "A video with its own sound: trim the clip and image and audio stay synced.",
+        id: "video", title: "Vídeo", icon: ICONS.video,
+        desc: "Um vídeo com o próprio som: recorte o trecho desejado mantendo imagem e áudio sincronizados.",
         sources: [
-          { title: "Video", body: [picker.el], ready: () => !!s.file },
-          { title: "Clip", body: [trimmer.el], ready: () => trimmer.loaded, enabled: () => trimmer.loaded },
+          { title: "Vídeo", body: [picker.el], ready: () => !!s.file },
+          { title: "Recortar trecho", body: [trimmer.el], ready: () => trimmer.loaded, enabled: () => trimmer.loaded },
         ],
         fmt, getBase: () => baseName(s.file), stop: () => trimmer.stop(),
       });
       return form;
     }
 
-    // ============================================================ pestaña 2: imagen + audio
+    // ============================================================ aba 2: imagem + áudio
     function imageForm() {
-      const picker = makePicker("Choose image…", "image/*", "JPG, PNG, WebP… (a photo, drawing, or meme).");
-      const thumb = h("img", { class: "thumb", alt: "selected image", style: "display:none" });
-      const animNote = h("div", { class: "note", style: "display:none" }, "This is an animated image: only its first frame is used here. To keep it animated, use the «Video or GIF + audio» tab.");
+      const picker = makePicker("Escolher imagem…", "image/*", "JPG, PNG, WebP… (foto, desenho ou meme).");
+      const thumb = h("img", { class: "thumb", alt: "Imagem selecionada", style: "display:none" });
+      const animNote = h("div", { class: "note", style: "display:none" }, "Esta é uma imagem animada: aqui será usado apenas o primeiro quadro. Para manter a animação, use a aba «Vídeo ou GIF + áudio».");
       const s = { file: null, url: null };
       const changed = () => form.refresh();
       const audio = makeAudioSource(changed);
@@ -779,7 +1450,7 @@
       });
       picker.onPick(async (f) => {
         form.create.clear();
-        picker.info.textContent = "Reading " + f.name + "…";
+        picker.setState("idle", "Lendo " + f.name + "…", "Verificando dimensões da imagem…");
         await run("imagen", async () => {
           try {
             const meta = await WAAS.probeImage(f);
@@ -788,65 +1459,65 @@
             s.url = URL.createObjectURL(f);
             thumb.src = s.url; thumb.style.display = "";
             animNote.style.display = meta.animated ? "" : "none";
-            picker.info.textContent = `${f.name} · ${meta.width}×${meta.height}`;
+            picker.setState("loaded", f.name, `${meta.width}×${meta.height}`);
             log("info", "ui:imagen-elegida", { nombre: f.name, tipo: f.type, bytes: f.size, ...meta });
           } catch (e) {
             log("error", "ui:imagen-error", e);
-            picker.info.textContent = "Could not read: " + e.message;
+            picker.setState("error", "Não foi possível ler: " + e.message, "Tente uma imagem JPG, PNG ou WebP.");
             s.file = null; thumb.style.display = "none"; animNote.style.display = "none";
           }
         });
         changed();
       });
       const form = makeForm({
-        id: "imagen", title: "Image + audio",
-        desc: "A still image with any sound you choose. The sticker lasts as long as the audio clip.",
+        id: "imagen", title: "Imagem + áudio", icon: ICONS.image,
+        desc: "Uma imagem fixa com qualquer som à sua escolha. A figurinha terá a mesma duração do trecho de áudio.",
         sources: [
-          { title: "Image", body: [picker.el, thumb, animNote], ready: () => !!s.file },
-          { title: "Audio", body: audio.els, ready: () => audio.ready },
+          { title: "Imagem", body: [picker.el, thumb, animNote], ready: () => !!s.file },
+          { title: "Áudio", body: audio.els, ready: () => audio.ready },
         ],
         fmt, getBase: () => baseName(s.file), stop: () => audio.trimmer.stop(),
       });
       return form;
     }
 
-    // ============================================================ pestaña 3: video o GIF + otro audio
+    // ============================================================ aba 3: vídeo ou GIF + outro áudio
     function mixForm() {
-      const picker = makePicker("Choose video or GIF…", "video/*,image/gif,image/webp,image/apng,.gif,.mov,.mp4,.webm,.mkv",
-        "A video (its sound is ignored) or an animated GIF.");
-      const vTrim = makeTrimmer("video", "Choose the animation clip. This video's sound is not used.");
+      const picker = makePicker("Escolher vídeo ou GIF…", "video/*,image/gif,image/webp,image/apng,.gif,.mov,.mp4,.webm,.mkv",
+        "Um vídeo (o som original é ignorado) ou um GIF animado.");
+      const vTrim = makeTrimmer("video", "Escolha o trecho da animação. O som deste vídeo não será utilizado.");
       vTrim.setMuted(true);
-      const vWrap = h("div", { style: "display:none" }, vTrim.el);
-      const gifImg = h("img", { class: "thumb", alt: "selected GIF", style: "display:none" });
+      const vWrap = h("div", { style: "display:none;margin-top:8px" }, vTrim.el);
+      const gifImg = h("img", { class: "thumb", alt: "GIF selecionado", style: "display:none" });
       const s = { file: null, kind: null, gif: null, url: null };
       const changed = () => { updateSummary(); form.refresh(); };
       const audio = makeAudioSource(changed);
 
       const FIT_KEY = "waas-ajuste-duracion-v2";
       const fitSel = h("select", null,
-        h("option", { value: "independiente", textContent: "Keep each at its own duration" }),
-        h("option", { value: "repetir", textContent: "Loop animation until audio ends" }),
-        h("option", { value: "congelar", textContent: "Freeze last frame until audio ends" }));
+        h("option", { value: "independiente", textContent: "Manter cada um com sua própria duração" }),
+        h("option", { value: "repetir", textContent: "Repetir animação em loop até o áudio terminar" }),
+        h("option", { value: "congelar", textContent: "Congelar último quadro até o áudio terminar" }));
       fitSel.value = store.get(FIT_KEY, "independiente");
       fitSel.addEventListener("change", () => { store.set(FIT_KEY, fitSel.value); changed(); });
       const summary = h("div", { class: "summary" });
-      const fitRow = h("div", null, h("div", { class: "row" }, h("span", null, "If durations differ"), fitSel));
-      const testBtn = h("button", { class: "sec", textContent: "▶ Test together" });
+      const fitRow = h("div", null, h("div", { class: "row" }, h("span", { style: "font-weight:500" }, "Se as durações forem diferentes"), fitSel));
+      const testBtn = h("button", { class: "sec", textContent: "▶ Testar juntos" });
       const vDur = () => (s.kind === "gif" ? s.gif.duration : vTrim.len);
 
       function updateSummary() {
         summary.textContent = "";
-        if (!s.file || !audio.ready) { summary.append("Choose the animation and audio to see how long the sticker will last."); fitRow.style.display = "none"; return; }
+        if (!s.file || !audio.ready) { summary.append("Escolha a animação e o áudio para ver a duração final da figurinha."); fitRow.style.display = "none"; return; }
         const v = vDur(), a = audio.params.dur;
         const same = Math.abs(v - a) < 0.05;
         fitRow.style.display = same ? "none" : "";
-        if (same) { summary.append(`Animation and audio have the same duration: ${fmtT(a)}.`); return; }
+        if (same) { summary.append(`Animação e áudio têm a mesma duração: ${fmtT(a)}.`); return; }
         const fit = fitSel.value;
-        let txt = `Animation ${fmtT(v)} · audio ${fmtT(a)}. `;
-        if (fit === "independiente") txt += "Each keeps its own duration: when tapped, animation and audio start together and end separately. Changing the audio won't require recalculating options.";
-        else if (v > a) txt += `Animation is longer: trimmed to ${fmtT(a)}.`;
-        else if (fit === "repetir") txt += `Sticker lasts ${fmtT(a)}: animation loops ${(a / v).toFixed(1)} times.`;
-        else txt += `Sticker lasts ${fmtT(a)}: animation freezes on its last frame at ${fmtT(v)}.`;
+        let txt = `Animação ${fmtT(v)} · áudio ${fmtT(a)}. `;
+        if (fit === "independiente") txt += "Cada um mantém sua duração: ao tocar, animação e áudio começam juntos e terminam separadamente. Alterar o áudio não exige recalcular as opções.";
+        else if (v > a) txt += `A animação é mais longa: será cortada em ${fmtT(a)}.`;
+        else if (fit === "repetir") txt += `A figurinha durará ${fmtT(a)}: a animação se repete ${(a / v).toFixed(1)} vezes.`;
+        else txt += `A figurinha durará ${fmtT(a)}: a animação congela no último quadro em ${fmtT(v)}.`;
         summary.append(txt);
       }
 
@@ -859,7 +1530,7 @@
       });
 
       const fmt = makeFormat({
-        extras: [summary, fitRow, h("div", { class: "row" }, testBtn, h("span", { class: "muted" }, "Preview: animation plays once, just like in WhatsApp."))],
+        extras: [summary, fitRow, h("div", { class: "row" }, testBtn, h("span", { class: "muted" }, "Prévia: a animação toca uma vez, como no WhatsApp."))],
         getParams: () => {
           if (!s.file || !audio.ready) return null;
           const visual = s.kind === "gif" ? { kind: "gif", file: s.file, start: 0, dur: s.gif.duration } : { kind: "video", file: s.file, start: vTrim.start, dur: vTrim.len };
@@ -871,30 +1542,30 @@
         vTrim.stop();
         fmt.reset();
         form.create.clear();
-        picker.info.textContent = "Reading " + f.name + "…";
+        picker.setState("idle", "Lendo " + f.name + "…", "Analisando animação…");
         await run("animacion", async () => {
           try {
             if (s.url) { URL.revokeObjectURL(s.url); s.url = null; }
             if (WAAS.isAnimationFile(f) || (f.type || "").startsWith("image/")) {
               const g = await WAAS.probeAnimation(f);
-              if (!g.animated) throw new Error("it is a still image. Use the «Image + audio» tab.");
+              if (!g.animated) throw new Error("é uma imagem fixa. Use a aba «Imagem + áudio».");
               s.file = f; s.kind = "gif"; s.gif = g;
               s.url = URL.createObjectURL(f);
               gifImg.src = s.url; gifImg.style.display = ""; vWrap.style.display = "none";
               vTrim.clear();
-              picker.info.textContent = `${f.name} · ${fmtT(g.duration)} · ${g.frames} frames · ${g.width}×${g.height} · full clip used`;
+              picker.setState("loaded", f.name, `${fmtT(g.duration)} · ${g.frames} quadros · ${g.width}×${g.height} · animação completa`);
               log("info", "ui:gif-elegido", { nombre: f.name, tipo: f.type, bytes: f.size, cuadros: g.frames, duracion: g.duration, ancho: g.width, alto: g.height });
             } else {
               const meta = await WAAS.probeVideo(f);
               s.file = f; s.kind = "video"; s.gif = null;
               vTrim.load(f, meta);
               vWrap.style.display = ""; gifImg.style.display = "none";
-              picker.info.textContent = `${f.name} · ${fmtT(meta.duration)} · ${meta.width}×${meta.height}`;
+              picker.setState("loaded", f.name, `${fmtT(meta.duration)} · ${meta.width}×${meta.height}`);
               log("info", "ui:video-elegido", { nombre: f.name, tipo: f.type, bytes: f.size, sinSuAudio: true, ...meta });
             }
           } catch (e) {
             log("error", "ui:animacion-error", e);
-            picker.info.textContent = "Could not use: " + e.message;
+            picker.setState("error", "Não foi possível usar: " + e.message, "Escolha um vídeo ou GIF animado.");
             s.file = null; s.kind = null; s.gif = null;
             vTrim.clear(); vWrap.style.display = "none"; gifImg.style.display = "none";
           }
@@ -905,11 +1576,11 @@
       updateSummary();
 
       const form = makeForm({
-        id: "mezcla", title: "Video or GIF + audio",
-        desc: "An animation (a muted video, or a GIF) with any audio you choose.",
+        id: "mezcla", title: "Vídeo ou GIF + áudio", icon: ICONS.mix,
+        desc: "Combine uma animação (vídeo sem som ou GIF) com qualquer arquivo de áudio.",
         sources: [
-          { title: "Animation", body: [picker.el, vWrap, gifImg], ready: () => !!s.file },
-          { title: "Audio", body: audio.els, ready: () => audio.ready },
+          { title: "Animação", body: [picker.el, vWrap, gifImg], ready: () => !!s.file },
+          { title: "Áudio", body: audio.els, ready: () => audio.ready },
         ],
         fmt, getBase: () => baseName(s.file),
         stop: () => { vTrim.stop(); audio.trimmer.stop(); },
@@ -917,11 +1588,40 @@
       return form;
     }
 
-    // ============================================================ panel
+    // ============================================================ tema e painel
+    const THEME_KEY = "waas-tema";
+    let themeMode = store.get(THEME_KEY, "auto"); // "auto" | "dark" | "light"
+    const themeBtn = h("button", { class: "icon-btn", type: "button" });
+    const applyTheme = () => {
+      const dark = themeMode === "dark" || (themeMode === "auto" && isSystemDark());
+      panel.classList.toggle("dark", dark);
+      themeBtn.textContent = "";
+      if (themeMode === "dark") {
+        themeBtn.append(ICONS.moon());
+        themeBtn.title = "Tema: Escuro (clique para mudar)";
+      } else if (themeMode === "light") {
+        themeBtn.append(ICONS.sun());
+        themeBtn.title = "Tema: Claro (clique para mudar)";
+      } else {
+        themeBtn.append(ICONS.autoTheme());
+        themeBtn.title = "Tema: Automático (segue o WhatsApp)";
+      }
+      // Redesenha formas de onda com as cores do tema atual
+      G.waves.forEach((fn) => fn());
+    };
+    themeBtn.addEventListener("click", () => {
+      const sysDark = isSystemDark();
+      const opposite = sysDark ? "light" : "dark";
+      const sameAsSys = sysDark ? "dark" : "light";
+      themeMode = themeMode === "auto" ? opposite : themeMode === opposite ? sameAsSys : "auto";
+      store.set(THEME_KEY, themeMode);
+      applyTheme();
+    });
+
     G.forms = [videoForm(), imageForm(), mixForm()];
     const TAB_KEY = "waas-pestana";
     let active = Math.max(0, G.forms.findIndex((f) => f.id === store.get(TAB_KEY, "video")));
-    const tabBtns = G.forms.map((f, i) => h("button", { textContent: f.title, onclick: () => selectTab(i) }));
+    const tabBtns = G.forms.map((f, i) => h("button", { type: "button", onclick: () => selectTab(i) }, f.icon(), f.title));
     function selectTab(i) {
       if (G.busy) return;
       active = i;
@@ -934,19 +1634,28 @@
     G.refreshTabs = () => tabBtns.forEach((b, i) => { b.classList.toggle("on", i === active); b.disabled = G.busy && i !== active; });
 
     const logBox = h("div", { class: "logbox" });
-    const tools = h("details", null, h("summary", null, "Developer tools (log, diagnostics)"),
+    const tools = h("details", null, h("summary", null, "Ferramentas de diagnóstico e log"),
       h("div", { class: "row" },
-        h("button", { class: "sec", textContent: "Diagnostics", onclick: () => WAAS.wa.diagnose().catch((e) => log("error", "diagnostico:error", e)) }),
-        h("button", { class: "sec", textContent: "Save log…", onclick: () => saveLog().catch((e) => log("error", "registro:error", e)) }),
-        h("button", { class: "sec", textContent: "View full log", onclick: () => window.postMessage({ __waas: "openLog" }, location.origin) })),
+        h("button", { class: "sec", textContent: "Diagnóstico", onclick: () => WAAS.wa.diagnose().catch((e) => log("error", "diagnostico:error", e)) }),
+        h("button", { class: "sec", textContent: "Salvar log…", onclick: () => saveLog().catch((e) => log("error", "registro:error", e)) }),
+        h("button", { class: "sec", textContent: "Ver log completo", onclick: () => window.postMessage({ __waas: "openLog" }, location.origin) })),
       logBox);
 
-    const closeBtn = h("button", { class: "close", title: "Close", textContent: "×" });
-    const panel = h("div", { class: "panel" },
-      h("header", null, h("div", null, h("h2", null, "Audio Stickers"), h("div", { class: "muted" }, "Version " + WAAS.VERSION + " · processed locally in your browser · max 1 MB per sticker")),
-        h("div", { class: "hdr-r" }, closeBtn)),
-      h("nav", { class: "tabs" }, tabBtns),
-      G.forms.map((f) => f.el), tools);
+    const closeBtn = h("button", { class: "icon-btn close-btn", type: "button", title: "Fechar (Esc)" }, ICONS.close());
+    const panel = h("div", { class: "panel", role: "dialog", "aria-label": "Figurinhas com Áudio" },
+      h("header", null,
+        h("div", { class: "brand" },
+          h("div", { class: "logo" }, ICONS.brand()),
+          h("div", { class: "brand-txt" },
+            h("div", { class: "title-row" },
+              h("h2", null, "Figurinhas com Áudio"),
+              h("span", { class: "ver-pill" }, "v" + WAAS.VERSION)),
+            h("div", { class: "subtitle" }, "100% local no navegador · limite de 1 MB por figurinha"))),
+        h("div", { class: "hdr-r" }, themeBtn, closeBtn)),
+      h("div", { class: "scroll-body" },
+        h("nav", { class: "tabs", role: "tablist" }, tabBtns),
+        G.forms.map((f) => f.el),
+        tools));
     const overlay = h("div", { class: "overlay", style: "display:none" }, panel);
     root.append(overlay);
 
@@ -960,7 +1669,7 @@
     WAAS.onLog(showEntry);
 
     const open = () => {
-      panel.classList.toggle("dark", isDark());
+      applyTheme();
       overlay.style.display = "";
       G.forms[active].show(true);
       log("info", "ui:abrir", null);
@@ -974,10 +1683,14 @@
     window.addEventListener("message", (ev) => {
       if (ev.source === window && ev.data && ev.data.__waas === "togglePanel") toggle();
     });
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && overlay.style.display !== "none") close();
+    });
     WAAS.togglePanel = toggle;
     closeBtn.addEventListener("click", close);
     overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
 
+    applyTheme();
     selectTab(active);
     log("info", "ui:montada", null);
     window.postMessage({ __waas: "uiReady" }, location.origin);

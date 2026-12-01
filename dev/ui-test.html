@@ -1,15 +1,22 @@
 <!doctype html>
-<html><head><meta charset="utf-8">
+<html lang="pt-BR"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types 'none'">
-<title>Prueba de interfaz</title></head>
+<title>Teste de interface — Figurinhas com Áudio</title>
+<style>
+  body { font-family: system-ui, sans-serif; padding: 24px; background: #f4f7f9; color: #111b21; }
+  button { padding: 10px 18px; border-radius: 10px; border: none; background: #00a884; color: #fff; font-weight: 600; cursor: pointer; }
+</style>
+</head>
 <body>
-<p>Prueba de la interfaz con Trusted Types obligatorio (como WhatsApp Web), sin WhatsApp real.</p>
+<p>Página de teste da interface com <strong>Trusted Types obrigatório</strong> (igual ao WhatsApp Web), sem depender do WhatsApp real.</p>
+<p><button id="openBtn" type="button">Abrir painel da extensão</button></p>
 <script src="../extension/src/logger.js"></script>
 <script src="../extension/src/convert.js"></script>
 <script src="../extension/src/wa.js"></script>
 <script src="../extension/src/ui.js"></script>
 <script>
   WAAS.mountUI();
+  document.getElementById("openBtn").addEventListener("click", () => WAAS.togglePanel());
   window.uiReady = true;
 </script>
 </body></html>

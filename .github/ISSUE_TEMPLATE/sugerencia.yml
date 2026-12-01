@@ -1,20 +1,17 @@
-name: Sugerencia
-description: Una idea o mejora para la extensión.
-title: "[Sugerencia] "
+name: Sugestão
+description: Uma ideia ou melhoria para a extensão.
+title: "[Sugestão] "
 labels: ["enhancement"]
 body:
-  - type: markdown
-    attributes:
-      value: Gracias por la idea. Busca antes en los [issues existentes](https://github.com/Shirtep/WA-audio-stickers/issues?q=is%3Aissue) por si alguien ya la propuso; si es así, apóyala con un 👍 o un comentario.
   - type: textarea
     id: idea
     attributes:
-      label: ¿Qué propones?
-      description: Describe la idea y, si aplica, cómo te imaginas usarla.
+      label: O que você propõe?
+      description: Descreva a ideia e como você imagina utilizá-la.
     validations:
       required: true
   - type: textarea
     id: para-que
     attributes:
-      label: ¿Para qué te serviría?
-      description: El problema o la situación que resolvería.
+      label: Qual problema isso resolve?
+      description: Explique o caso de uso ou benefício esperado.

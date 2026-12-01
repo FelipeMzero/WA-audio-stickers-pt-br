@@ -1,4 +1,4 @@
-// Arranque: espera a que WhatsApp Web termine de cargar, registra un diagnóstico y monta el botón.
+// Inicialização: aguarda o WhatsApp Web terminar de carregar e monta o painel da extensão.
 (() => {
   const WAAS = window.WAAS;
   if (!WAAS || WAAS._started) return;
@@ -12,24 +12,24 @@
           const CC = WAAS.wa.ns("WAWebChatCollection");
           if (CC && CC.ChatCollection) return Date.now() - t0;
         }
-      } catch (e) { /* aún cargando */ }
+      } catch (e) { /* ainda carregando */ }
       await new Promise((r) => setTimeout(r, 1000));
     }
-    throw new Error("WhatsApp Web did not finish loading within 3 minutes (logged out or code changed?)");
+    throw new Error("O WhatsApp Web não terminou de carregar em 3 minutos (sessão desconectada ou código alterado?)");
   }
 
   (async () => {
     try {
-      WAAS.mountUI(); // el botón aparece aunque WA no esté listo, para poder guardar el registro
+      WAAS.mountUI(); // o painel fica disponível mesmo se o WA ainda estiver carregando
     } catch (e) {
       WAAS.error("ui:error-montaje", e);
     }
     try {
       const ms = await waitForWA();
       WAAS.info("wa:listo", { ms });
-      // Las opciones (AB props) de la cuenta llegan unos segundos después de cargar la interfaz.
+      // As opções (AB props) da conta chegam alguns segundos após o carregamento da interface.
       await new Promise((r) => setTimeout(r, 8000));
-      // await WAAS.wa.diagnose(); // Disabled automatic startup chat/module probe
+      // await WAAS.wa.diagnose(); // Sondagem automática inicial desativada por privacidade
     } catch (e) {
       WAAS.error("wa:no-listo", e);
     }

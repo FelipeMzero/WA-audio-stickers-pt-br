@@ -28,10 +28,10 @@
     return m && m.default !== undefined ? m.default : m;
   }
   async function load(name, timeoutMs = 15000) {
-    try { return ns(name); } catch (e) { /* puede ser un módulo diferido */ }
-    if (typeof window.requireLazy !== "function") throw new Error(`Module ${name} unavailable and requireLazy is missing`);
+    try { return ns(name); } catch (e) { /* pode ser um módulo sob demanda */ }
+    if (typeof window.requireLazy !== "function") throw new Error(`Módulo ${name} indisponível e requireLazy ausente`);
     await new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error(`Timed out loading module ${name}`)), timeoutMs);
+      const t = setTimeout(() => reject(new Error(`Tempo esgotado ao carregar o módulo ${name}`)), timeoutMs);
       window.requireLazy([name], () => { clearTimeout(t); resolve(); });
     });
     return ns(name);
@@ -170,7 +170,7 @@
         if (c) { log("info", "chat-propio:encontrado", { via: g, chat: describeChat(c) }); return c; }
       } catch (e) { /* siguiente */ }
     }
-    if (!firstWid) throw new Error("Could not get your own phone number");
+    if (!firstWid) throw new Error("Não foi possível obter o seu próprio número de telefone");
     const r = await ns("WAWebFindChatAction").findOrCreateLatestChat(firstWid, "forwardSelectedModals");
     const chat = r && (r.chat || r);
     log("info", "chat-propio:creado", { chat: describeChat(chat) });
@@ -233,7 +233,7 @@
       filehash, size: stickerAudio.size, duration: seconds,
       isCompleteStickerAudio: complete,
     });
-    if (complete !== true) throw new Error("WhatsApp rejected the uploaded audio (isCompleteStickerAudio=" + complete + ")");
+    if (complete !== true) throw new Error("O WhatsApp rejeitou o áudio enviado (isCompleteStickerAudio=" + complete + ")");
     return stickerAudio;
   };
 
@@ -259,7 +259,7 @@
       ack: msg ? msg.ack : null,
     };
     log(resumen.ok ? "info" : "error", "envio:resultado", resumen);
-    if (!resumen.ok) throw new Error("WhatsApp could not send the sticker (" + resumen.resultado + ")");
+    if (!resumen.ok) throw new Error("O WhatsApp não conseguiu enviar a figurinha (" + resumen.resultado + ")");
     return msg;
   };
 
@@ -269,11 +269,11 @@
     while (Date.now() - t0 < timeoutMs) {
       const a = msg.ack;
       if (a >= ACK.SENT) { log("info", "envio:ack", { ack: a, ms: Date.now() - t0 }); return a; }
-      if (a < 0) throw new Error("Message entered an error state (ack " + a + ")");
+      if (a < 0) throw new Error("A mensagem entrou em estado de erro (ack " + a + ")");
       await new Promise((r) => setTimeout(r, 300));
     }
     log("warn", "envio:ack-tiempo-agotado", { ack: msg.ack });
-    throw new Error("Timed out waiting for WhatsApp server acknowledgment");
+    throw new Error("Tempo esgotado aguardando confirmação do servidor do WhatsApp");
   };
 
   W.openForward = async function (msg) {
@@ -298,23 +298,23 @@
     log("info", "reenvio:dialogo-abierto", null);
   };
 
-  // Flujo completo: subir audio, enviar al chat de destino y (opcional) abrir Reenviar.
+  // Fluxo completo: enviar áudio, mandar figurinha para a conversa de destino e (opcionalmente) abrir Encaminhar.
   W.publish = async function ({ webp, ogg, info }, { destino = "propio", abrirReenviar = true, onProgress } = {}) {
     const prog = onProgress || (() => {});
     W.hookWALogger();
-    if (!W.forceSoundStickers()) log("warn", "publicar:gating", "No se pudo activar la opción de stickers con sonido; el audio podría descartarse");
-    prog("Finding chat…");
+    if (!W.forceSoundStickers()) log("warn", "publicar:gating", "Não foi possível ativar figurinhas com som; o áudio pode ser descartado");
+    prog("Localizando conversa…");
     const chat = destino === "abierto" ? W.getActiveChat() : await W.getSelfChat();
-    if (!chat) throw new Error(destino === "abierto" ? "Open a chat first" : "Could not find your self chat");
-    if (chat.isReadOnly || chat.canSend === false) throw new Error("You cannot send messages in this chat");
-    prog("Uploading audio…");
+    if (!chat) throw new Error(destino === "abierto" ? "Abra uma conversa primeiro" : "Não foi possível localizar sua conversa própria (Você)");
+    if (chat.isReadOnly || chat.canSend === false) throw new Error("Não é possível enviar mensagens nesta conversa");
+    prog("Enviando áudio…");
     const stickerAudio = await W.uploadAudio(ogg, info.segundosAudio, chat);
-    prog("Sending sticker…");
+    prog("Enviando figurinha…");
     const msg = await W.sendSticker(chat, webp, info, stickerAudio);
     if (abrirReenviar) {
-      prog("Waiting for server acknowledgment…");
+      prog("Aguardando confirmação do servidor…");
       await W.waitForAck(msg);
-      prog("Opening Forward…");
+      prog("Abrindo Encaminhar…");
       await W.openForward(msg);
     }
     return { chat, msg };

@@ -1,24 +1,24 @@
-// Registro de eventos y errores (se ejecuta en el mundo de la página).
-// Cada entrada se guarda en memoria y se envía a bridge.js, que la persiste en chrome.storage.
+// Registro de eventos e erros (executado no mundo da página).
+// Cada entrada é mantida em memória e enviada ao bridge.js, que a persiste em chrome.storage.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
   if (WAAS.log) return;
 
-  WAAS.VERSION = "0.7.2";
+  WAAS.VERSION = "1.0.0";
   WAAS.sessionId = Math.random().toString(36).slice(2, 10);
   WAAS.entries = [];
-  WAAS.activeRun = null; // id de la operación en curso (crear/enviar)
+  WAAS.activeRun = null; // id da operação em andamento (criar/enviar)
   const MAX_MEM = 3000;
   const listeners = new Set();
 
   function maskIds(s) {
-    // Oculta números largos (teléfonos, ids de grupo) dejando los 3 últimos dígitos.
+    // Oculta números longos (telefones, ids de grupo), mantendo apenas os 3 últimos dígitos.
     return s.replace(/\d{7,}/g, (m) => "…" + m.slice(-3));
   }
 
   function sanitize(value, depth = 0) {
     if (value == null) return value;
-    if (depth > 4) return "[profundidad máxima]";
+    if (depth > 4) return "[profundidade máxima]";
     if (value instanceof Error || (value && typeof value === "object" && "stack" in value && "message" in value)) {
       return { name: value.name, message: maskIds(String(value.message)), stack: maskIds(String(value.stack || "")).slice(0, 4000) };
     }
@@ -28,14 +28,14 @@
     if (typeof value === "string") return maskIds(value.length > 3000 ? value.slice(0, 3000) + "…" : value);
     if (typeof value === "number" || typeof value === "boolean") return value;
     if (typeof value === "bigint") return String(value);
-    if (typeof value === "function") return "[función " + (value.name || "anónima") + "]";
+    if (typeof value === "function") return "[função " + (value.name || "anônima") + "]";
     if (Array.isArray(value)) return value.slice(0, 50).map((v) => sanitize(v, depth + 1));
     if (typeof value === "object") {
       const out = {};
       let n = 0;
       for (const k of Object.keys(value)) {
-        if (n++ > 60) { out["…"] = "más claves omitidas"; break; }
-        try { out[k] = sanitize(value[k], depth + 1); } catch (e) { out[k] = "[no legible]"; }
+        if (n++ > 60) { out["…"] = "mais chaves omitidas"; break; }
+        try { out[k] = sanitize(value[k], depth + 1); } catch (e) { out[k] = "[não legível]"; }
       }
       return out;
     }

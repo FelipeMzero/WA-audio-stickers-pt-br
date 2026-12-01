@@ -1,0 +1,60 @@
+name: Publicar Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag do release (ex.: v1.0.0)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validar e empacotar release
+        run: node scripts/build-release.mjs
+
+      - name: Verificar correspondência entre tag e versão do manifest
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./extension/manifest.json').version")
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+            if [[ -z "$TAG" ]]; then
+              TAG="v${VERSION}"
+            fi
+          fi
+          if [[ "$TAG" != "v${VERSION}" && "$TAG" != "v${VERSION}-pt-BR" ]]; then
+            echo "Erro: tag '${TAG}' não corresponde à versão '${VERSION}' do manifest.json."
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "zip=dist/Figurinhas-com-Audio-v${VERSION}-pt-BR.zip" >> "$GITHUB_OUTPUT"
+          echo "sha=dist/Figurinhas-com-Audio-v${VERSION}-pt-BR.zip.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Figurinhas com Áudio v${{ steps.meta.outputs.version }} (pt-BR)
+          body_path: dist/RELEASE_NOTES.md
+          files: |
+            ${{ steps.meta.outputs.zip }}
+            ${{ steps.meta.outputs.sha }}

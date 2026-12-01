@@ -1,11 +1,45 @@
-// Puente (mundo aislado de la extensión):
-// - guarda el registro en chrome.storage.local (sobrevive a recargas, se ve en la página de registro);
-// - pasa a la página la orden de abrir el panel (botón de la extensión) y avisa al fondo.
+// Ponte (mundo isolado da extensão):
+// - salva o registro em chrome.storage.local (sobrevive a recarregamentos e aparece na página de log);
+// - envia à página a ordem de abrir o painel (botão da extensão) e avisa o service worker;
+// - fornece os arquivos locais da fonte Outfit em ArrayBuffer para respeitar a CSP do WhatsApp Web.
 (() => {
   const MAX_ENTRIES = 5000;
   let queue = [];
   let timer = null;
   let writing = Promise.resolve();
+  let fontsSent = false;
+
+  const FONT_SPECS = [
+    {
+      path: "fonts/outfit-latin-ext.woff2",
+      unicodeRange: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF",
+    },
+    {
+      path: "fonts/outfit-latin.woff2",
+      unicodeRange: "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD",
+    },
+  ];
+
+  async function sendLocalFonts() {
+    if (fontsSent) return;
+    fontsSent = true;
+    try {
+      const faces = [];
+      const transfers = [];
+      for (const spec of FONT_SPECS) {
+        const res = await fetch(chrome.runtime.getURL(spec.path));
+        if (!res.ok) continue;
+        const buffer = await res.arrayBuffer();
+        faces.push({ buffer, unicodeRange: spec.unicodeRange });
+        transfers.push(buffer);
+      }
+      if (faces.length) {
+        window.postMessage({ __waas: "fontData", family: "Outfit", faces }, location.origin, transfers);
+      }
+    } catch (e) {
+      fontsSent = false;
+    }
+  }
 
   function flush() {
     if (timer) { clearTimeout(timer); timer = null; }
@@ -41,7 +75,11 @@
     } else if (d.__waas === "openLog") {
       chrome.runtime.sendMessage({ waas: "openLog" }).catch(() => {});
     } else if (d.__waas === "uiReady") {
+      sendLocalFonts();
       chrome.runtime.sendMessage({ waas: "pageReady" }).catch(() => {});
+    } else if (d.__waas === "requestFonts") {
+      fontsSent = false;
+      sendLocalFonts();
     }
   });
 
