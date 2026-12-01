@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes deste projeto são documentadas neste arquivo.
 
+## [1.2.0] - 2026-12-01
+
+### Processamento em Segundo Plano e Ícone Minimizado
+- **Ícone flutuante minimizado (`.mini-pill`):** minimize o painel a qualquer momento — inclusive durante o cálculo de opções, criação ou envio da figurinha — para continuar usando o WhatsApp Web normalmente sem nenhum bloqueio na tela.
+- **Progresso ao vivo em anel SVG:** o ícone minimizado mostra em tempo real o anel circular de progresso, porcentagem, etapa atual e pulsa em verde quando a figurinha fica pronta (ou exibe alerta em caso de erro).
+- **Arrastável com posição salva:** arraste o ícone flutuante para qualquer canto da tela (a posição fica salva automaticamente no navegador).
+- **Atalhos intuitivos:** botão **Minimizar (`−`)** no cabeçalho, botão **Minimizar** inline durante o processamento, clique fora do painel / tecla `Esc` minimizam automaticamente quando uma tarefa está em andamento, e o botão `×` no ícone cancela o processamento (ou dispensa o ícone quando ocioso).
+- **Fluxo inteligente ao enviar:** se estiver minimizado ao concluir o envio, exibe brevemente `✓ Figurinha enviada!` e se oculta automaticamente.
+
 ## [1.1.0] - 2026-12-01
 
 ### Desempenho para Vídeos Pesados e Longos (2+ min)

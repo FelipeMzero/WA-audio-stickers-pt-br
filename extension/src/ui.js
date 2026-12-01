@@ -592,6 +592,133 @@
     .trim { grid-template-columns: auto 1fr; }
     .trim > :nth-child(3n) { grid-column: 1 / -1; }
   }
+
+  /* Ícone flutuante minimizado (processamento em segundo plano sem atrapalhar o WhatsApp) */
+  @keyframes waasSpin { to { transform: rotate(360deg); } }
+  @keyframes waasPulse {
+    0%, 100% { box-shadow: 0 10px 30px rgba(11, 20, 26, .28), 0 0 0 0 rgba(0, 168, 132, .45); }
+    50% { box-shadow: 0 10px 30px rgba(11, 20, 26, .28), 0 0 0 8px rgba(0, 168, 132, 0); }
+  }
+  .mini-pill {
+    --bg: #ffffff;
+    --surface: #f7f9fa;
+    --fg: #111b21;
+    --muted: #54656f;
+    --border: #d7dfe4;
+    --accent: #00a884;
+    --accent-soft: rgba(0, 168, 132, .14);
+    --err: #d13b3b;
+    --err-bg: rgba(209, 59, 59, .12);
+
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 2147483002;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(310px, calc(100vw - 24px));
+    padding: 8px 12px 8px 9px;
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    box-shadow: 0 12px 34px rgba(11, 20, 26, .26), 0 2px 8px rgba(11, 20, 26, .1);
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
+    animation: waasPop .18s cubic-bezier(.16, 1, .3, 1);
+    transition: border-color .16s, transform .12s, box-shadow .16s;
+  }
+  .mini-pill.dark {
+    --bg: #182229;
+    --surface: #202c33;
+    --fg: #e9edef;
+    --muted: #8696a0;
+    --border: #2c3e49;
+    --accent: #00c49a;
+    --accent-soft: rgba(0, 196, 154, .18);
+    --err: #f87171;
+    --err-bg: rgba(248, 113, 113, .16);
+    box-shadow: 0 14px 38px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .05);
+  }
+  .mini-pill:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .mini-pill.dragging { cursor: grabbing; transform: scale(1.02); transition: none; }
+  .mini-pill.done { border-color: var(--accent); animation: waasPulse 1.8s ease-in-out 3; }
+  .mini-pill.err { border-color: var(--err); }
+
+  .mini-ring {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mini-ring svg.ring-svg {
+    position: absolute;
+    inset: 0;
+    width: 38px;
+    height: 38px;
+    transform: rotate(-90deg);
+  }
+  .mini-ring svg.ring-svg.spin { animation: waasSpin 1.1s linear infinite; transform-origin: center; }
+  .mini-ring .ring-track { fill: none; stroke: var(--accent-soft); stroke-width: 3; }
+  .mini-ring .ring-prog {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 3;
+    stroke-linecap: round;
+    transition: stroke-dashoffset .22s ease;
+  }
+  .mini-pill.err .mini-ring .ring-track { stroke: var(--err-bg); }
+  .mini-pill.err .mini-ring .ring-prog { stroke: var(--err); }
+  .mini-core {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #00a884 0%, #00c897 100%);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mini-pill.err .mini-core { background: var(--err); }
+
+  .mini-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .mini-title {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .mini-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mini-x {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background .14s, color .14s;
+  }
+  .mini-x:hover { background: var(--err-bg); color: var(--err); }
   `;
 
   function h(tag, props, ...children) {
@@ -657,6 +784,8 @@
     ], 18),
     check: () => svg(["M20 6L9 17l-5-5"], 15, "0 0 24 24", 2.4),
     close: () => svg(["M18 6L6 18", "M6 6l12 12"], 17, "0 0 24 24", 2.2),
+    minimize: () => svg(["M5 12h14"], 16, "0 0 24 24", 2.3),
+    alert: () => svg(["M12 8v5", "M12 16.5h.01", "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"], 15, "0 0 24 24", 2.1),
     sun: () => svg([
       "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
       "M12 2v2", "M12 20v2", "M4.93 4.93l1.41 1.41", "M17.66 17.66l1.41 1.41",
@@ -744,13 +873,53 @@
     loadFallbackLocalFonts();
 
     // Estado compartilhado: apenas uma operação ativa por vez em todo o painel.
-    const G = { busy: false, forms: [], waves: [], refreshTabs: () => {} };
+    const G = {
+      busy: false, minimized: false, task: null, forms: [], waves: [],
+      refreshTabs: () => {},
+      minimize: () => {},
+      bgUpdate: () => {},
+    };
+    const TASK_LABEL = {
+      analizar: "Calculando opções",
+      crear: "Criando figurinha",
+      enviar: "Enviando figurinha",
+      video: "Lendo vídeo",
+      audio: "Lendo áudio",
+      imagen: "Lendo imagem",
+      animacion: "Lendo animação",
+    };
+    const TASK_DONE = {
+      analizar: "Opções prontas!",
+      crear: "Figurinha pronta!",
+      enviar: "Figurinha enviada!",
+      video: "Vídeo carregado!",
+      audio: "Áudio carregado!",
+      imagen: "Imagem carregada!",
+      animacion: "Animação carregada!",
+    };
     const setBusy = (b) => { G.busy = b; G.forms.forEach((f) => f.refresh()); G.refreshTabs(); };
     const run = async (name, fn) => {
       const ac = new AbortController();
       G.abort = ac;
+      G.task = name;
       setBusy(true);
-      try { return await WAAS.run(name, () => fn(ac.signal)); } finally { G.abort = null; setBusy(false); }
+      G.bgUpdate({ state: "busy", title: (TASK_LABEL[name] || "Processando") + "…", sub: "Em segundo plano · clique para abrir", frac: 0 });
+      try {
+        const res = await WAAS.run(name, () => fn(ac.signal));
+        G.bgUpdate({ state: "done", title: TASK_DONE[name] || "Concluído!", sub: "Clique para abrir no painel", frac: 1, task: name });
+        return res;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          G.bgUpdate({ state: "idle", title: "Figurinhas com Áudio", sub: "Cancelado · clique para abrir", frac: 0 });
+        } else {
+          G.bgUpdate({ state: "err", title: "Erro no processamento", sub: (err && err.message) || "Clique para ver detalhes", frac: 0 });
+        }
+        throw err;
+      } finally {
+        G.abort = null;
+        G.task = null;
+        setBusy(false);
+      }
     };
 
     // ============================================================ linha do tempo com alças
@@ -1086,6 +1255,7 @@
       const segAjustar = h("button", { textContent: "Ajustar (bordas transparentes)", class: "on" });
       const segRecortar = h("button", { textContent: "Recortar (preencher quadro)" });
       const calcBtn = h("button", { class: "act" }, ICONS.sparkles(), "Calcular opções");
+      const calcMinBtn = h("button", { class: "sec", textContent: "Minimizar", style: "display:none", title: "Continuar no WhatsApp enquanto calcula", onclick: () => G.minimize() });
       const calcInfo = h("span", { class: "muted" });
       const staleLbl = h("div", { class: "stale", style: "display:none" }, "Algo mudou: recalcule as opções para atualizar a tabela.");
       const calcBarIn = h("div");
@@ -1176,7 +1346,11 @@
         try {
           const an = await run("analizar", (signal) => WAAS.analyze({
             ...p, mode: f.mode, signal,
-            onProgress: (txt, frac) => { calcInfo.textContent = txt; api.setProgress(frac); },
+            onProgress: (txt, frac) => {
+              calcInfo.textContent = txt;
+              api.setProgress(frac);
+              G.bgUpdate({ state: "busy", title: `Calculando… ${Math.round((frac || 0) * 100)}%`, sub: txt, frac: frac || 0 });
+            },
           }));
           f.an = an; f.anKey = k;
           f.sel = an.auto ? { side: an.auto.side, fps: an.auto.fps } : null;
@@ -1190,7 +1364,7 @@
       });
 
       const body = [...extras, h("div", { class: "row" }, h("span", { style: "font-weight:500" }, "Enquadramento"), h("span", { class: "seg" }, segAjustar, segRecortar))];
-      if (grid) body.push(h("div", { class: "row", style: "margin-top:10px" }, calcBtn, calcInfo), calcBar, staleLbl, gridHost, selLbl, legend);
+      if (grid) body.push(h("div", { class: "row", style: "margin-top:10px" }, calcBtn, calcMinBtn, calcInfo), calcBar, staleLbl, gridHost, selLbl, legend);
       if (advanced) body.push(advanced);
 
       const api = {
@@ -1204,6 +1378,7 @@
           gridHost.style.opacity = stale ? ".35" : "";
           gridHost.style.pointerEvents = stale ? "none" : "";
           calcBtn.disabled = G.busy || !has;
+          calcMinBtn.style.display = G.busy && G.task === "analizar" ? "" : "none";
           segAjustar.disabled = segRecortar.disabled = G.busy;
           segAjustar.classList.toggle("on", f.mode === "ajustar");
           segRecortar.classList.toggle("on", f.mode === "recortar");
@@ -1234,6 +1409,7 @@
       authorInput.addEventListener("change", saveMeta);
       const createBtn = h("button", { class: "act", textContent: "Criar figurinha" });
       const cancelBtn = h("button", { class: "sec", textContent: "Cancelar", style: "display:none" });
+      const bgMinBtn = h("button", { class: "sec", textContent: "Minimizar", style: "display:none", title: "Continuar no WhatsApp enquanto processa", onclick: () => G.minimize() });
       const barIn = h("div");
       const status = h("div", { class: "status" });
       const resImg = h("img", { class: "thumb", alt: "Prévia da figurinha" });
@@ -1258,6 +1434,11 @@
         status.textContent = txt || "";
         status.className = "status" + (kind === true || kind === "err" ? " err" : kind === "ok" ? " ok" : "");
         if (frac != null) barIn.style.width = Math.round(frac * 100) + "%";
+        if (G.busy && (G.task === "crear" || G.task === "enviar") && txt) {
+          const pct = frac != null && frac > 0 ? ` ${Math.round(frac * 100)}%` : "";
+          const baseTitle = G.task === "enviar" ? "Enviando…" : "Criando figurinha…";
+          G.bgUpdate({ state: "busy", title: baseTitle + pct, sub: txt, frac: frac != null ? frac : 0 });
+        }
       };
       const revoke = () => { c.urls.forEach((u) => URL.revokeObjectURL(u)); c.urls = []; };
       const clear = () => { c.result = null; c.key = null; result.style.display = "none"; revoke(); setStatus("", 0); };
@@ -1361,7 +1542,7 @@
             h("div", { class: "meta" },
               h("label", { class: "field" }, h("span", { class: "field-lbl" }, "Nome do pacote"), packInput),
               h("label", { class: "field" }, h("span", { class: "field-lbl" }, "Autor"), authorInput))),
-          h("div", { class: "row" }, createBtn, cancelBtn),
+          h("div", { class: "row" }, createBtn, bgMinBtn, cancelBtn),
           h("div", { class: "bar" }, barIn),
           status,
           result,
@@ -1378,7 +1559,9 @@
           staleNote.style.display = stale ? "" : "none";
           resultBox.style.opacity = stale ? ".45" : "";
           sendBtn.disabled = G.busy || !c.result;
-          cancelBtn.style.display = G.busy && api.isActive() ? "" : "none";
+          const activeBusy = G.busy && api.isActive();
+          cancelBtn.style.display = activeBusy ? "" : "none";
+          bgMinBtn.style.display = activeBusy && (G.task === "crear" || G.task === "enviar") ? "" : "none";
         },
         isActive: () => true,
       };
@@ -1414,7 +1597,7 @@
       fmt.onUpdate = () => form.refresh();
       create.onUpdate = () => form.refresh();
       create.isActive = () => el.style.display !== "none";
-      create.onSent = () => close(true);
+      create.onSent = () => handleSent();
       return form;
     }
 
@@ -1638,6 +1821,7 @@
     const applyTheme = () => {
       const dark = themeMode === "dark" || (themeMode === "auto" && isSystemDark());
       panel.classList.toggle("dark", dark);
+      miniPill.classList.toggle("dark", dark);
       themeBtn.textContent = "";
       if (themeMode === "dark") {
         themeBtn.append(ICONS.moon());
@@ -1684,7 +1868,8 @@
         h("button", { class: "sec", textContent: "Ver log completo", onclick: () => window.postMessage({ __waas: "openLog" }, location.origin) })),
       logBox);
 
-    const closeBtn = h("button", { class: "icon-btn close-btn", type: "button", title: "Fechar (Esc)" }, ICONS.close());
+    const minBtn = h("button", { class: "icon-btn", type: "button", title: "Minimizar para segundo plano" }, ICONS.minimize());
+    const closeBtn = h("button", { class: "icon-btn close-btn", type: "button", title: "Fechar (Esc) — minimiza se estiver processando" }, ICONS.close());
     const panel = h("div", { class: "panel", role: "dialog", "aria-label": "Figurinhas com Áudio" },
       h("header", null,
         h("div", { class: "brand" },
@@ -1694,13 +1879,136 @@
               h("h2", null, "Figurinhas com Áudio"),
               h("span", { class: "ver-pill" }, "v" + WAAS.VERSION)),
             h("div", { class: "subtitle" }, "100% local no navegador · limite de 1 MB por figurinha"))),
-        h("div", { class: "hdr-r" }, themeBtn, closeBtn)),
+        h("div", { class: "hdr-r" }, themeBtn, minBtn, closeBtn)),
       h("div", { class: "scroll-body" },
         h("nav", { class: "tabs", role: "tablist" }, tabBtns),
         G.forms.map((f) => f.el),
         tools));
     const overlay = h("div", { class: "overlay", style: "display:none" }, panel);
-    root.append(overlay);
+
+    // ============================================================ ícone flutuante minimizado
+    const RING_R = 16;
+    const RING_C = +(2 * Math.PI * RING_R).toFixed(2);
+    const ringSvg = document.createElementNS(SVG_NS, "svg");
+    ringSvg.setAttribute("class", "ring-svg");
+    ringSvg.setAttribute("viewBox", "0 0 38 38");
+    const ringTrack = document.createElementNS(SVG_NS, "circle");
+    ringTrack.setAttribute("class", "ring-track");
+    ringTrack.setAttribute("cx", "19"); ringTrack.setAttribute("cy", "19"); ringTrack.setAttribute("r", String(RING_R));
+    const ringProg = document.createElementNS(SVG_NS, "circle");
+    ringProg.setAttribute("class", "ring-prog");
+    ringProg.setAttribute("cx", "19"); ringProg.setAttribute("cy", "19"); ringProg.setAttribute("r", String(RING_R));
+    ringProg.setAttribute("stroke-dasharray", String(RING_C));
+    ringProg.setAttribute("stroke-dashoffset", String(RING_C));
+    ringSvg.append(ringTrack, ringProg);
+
+    const miniCore = h("div", { class: "mini-core" }, ICONS.brand());
+    const miniTitle = h("div", { class: "mini-title" }, "Figurinhas com Áudio");
+    const miniSub = h("div", { class: "mini-sub" }, "Clique para abrir · arraste para mover");
+    const miniAction = h("button", { class: "mini-x", type: "button", title: "Fechar" }, ICONS.close());
+    const miniPill = h("div", {
+      class: "mini-pill",
+      role: "button",
+      tabIndex: 0,
+      style: "display:none",
+      title: "Clique para restaurar o painel ou arraste para mover",
+    }, h("div", { class: "mini-ring" }, ringSvg, miniCore), h("div", { class: "mini-txt" }, miniTitle, miniSub), miniAction);
+
+    root.append(overlay, miniPill);
+
+    // Posição arrastável persistida do ícone minimizado
+    const MINI_POS_KEY = "waas-mini-pos";
+    const applyMiniPos = (pos) => {
+      if (!pos || typeof pos.x !== "number" || typeof pos.y !== "number") return;
+      const w = miniPill.offsetWidth || 220;
+      const hh = miniPill.offsetHeight || 56;
+      const x = Math.max(8, Math.min(window.innerWidth - w - 8, pos.x));
+      const y = Math.max(8, Math.min(window.innerHeight - hh - 8, pos.y));
+      miniPill.style.left = x + "px";
+      miniPill.style.top = y + "px";
+      miniPill.style.right = "auto";
+      miniPill.style.bottom = "auto";
+    };
+    window.addEventListener("resize", () => {
+      if (miniPill.style.left) applyMiniPos({ x: parseFloat(miniPill.style.left), y: parseFloat(miniPill.style.top) });
+    });
+
+    let miniDrag = null;
+    miniPill.addEventListener("pointerdown", (ev) => {
+      if (ev.target === miniAction || miniAction.contains(ev.target)) return;
+      const r = miniPill.getBoundingClientRect();
+      miniDrag = { id: ev.pointerId, startX: ev.clientX, startY: ev.clientY, origX: r.left, origY: r.top, moved: false };
+      miniPill.setPointerCapture(ev.pointerId);
+    });
+    miniPill.addEventListener("pointermove", (ev) => {
+      if (!miniDrag || ev.pointerId !== miniDrag.id) return;
+      const dx = ev.clientX - miniDrag.startX;
+      const dy = ev.clientY - miniDrag.startY;
+      if (!miniDrag.moved && Math.hypot(dx, dy) > 5) {
+        miniDrag.moved = true;
+        miniPill.classList.add("dragging");
+      }
+      if (miniDrag.moved) applyMiniPos({ x: miniDrag.origX + dx, y: miniDrag.origY + dy });
+    });
+    const finishMiniDrag = (ev) => {
+      if (!miniDrag || ev.pointerId !== miniDrag.id) return;
+      const wasMoved = miniDrag.moved;
+      miniDrag = null;
+      miniPill.classList.remove("dragging");
+      if (wasMoved) {
+        store.set(MINI_POS_KEY, { x: parseFloat(miniPill.style.left), y: parseFloat(miniPill.style.top) });
+      } else {
+        open();
+      }
+    };
+    miniPill.addEventListener("pointerup", finishMiniDrag);
+    miniPill.addEventListener("pointercancel", () => { miniDrag = null; miniPill.classList.remove("dragging"); });
+    miniPill.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); }
+    });
+    miniAction.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (G.busy && G.abort) {
+        G.abort.abort();
+      } else {
+        close(true);
+      }
+    });
+
+    let autoHideTimer = 0;
+    const clearAutoHide = () => { if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = 0; } };
+    const bgState = { state: "idle", title: "Figurinhas com Áudio", sub: "Clique para abrir · arraste para mover", frac: 0 };
+    const renderMini = () => {
+      miniPill.classList.toggle("done", bgState.state === "done");
+      miniPill.classList.toggle("err", bgState.state === "err");
+      miniTitle.textContent = bgState.title;
+      miniSub.textContent = bgState.sub;
+      miniCore.textContent = "";
+      if (bgState.state === "done") miniCore.append(ICONS.check());
+      else if (bgState.state === "err") miniCore.append(ICONS.alert());
+      else miniCore.append(ICONS.brand());
+
+      if (bgState.state === "busy") {
+        const f = Math.max(0, Math.min(1, bgState.frac || 0));
+        const indeterminate = f <= 0.01;
+        ringSvg.classList.toggle("spin", indeterminate);
+        ringProg.setAttribute("stroke-dashoffset", String(indeterminate ? RING_C * 0.72 : RING_C * (1 - f)));
+        miniAction.title = "Cancelar processamento";
+      } else if (bgState.state === "done") {
+        ringSvg.classList.remove("spin");
+        ringProg.setAttribute("stroke-dashoffset", "0");
+        miniAction.title = "Fechar aviso";
+      } else {
+        ringSvg.classList.remove("spin");
+        ringProg.setAttribute("stroke-dashoffset", String(RING_C));
+        miniAction.title = "Fechar";
+      }
+    };
+    G.bgUpdate = (patch) => {
+      Object.assign(bgState, patch);
+      renderMini();
+    };
+    renderMini();
 
     const showEntry = (e) => {
       logBox.append(h("div", { class: e.level === "error" ? "e" : e.level === "warn" ? "w" : "" },
@@ -1712,17 +2020,65 @@
     WAAS.onLog(showEntry);
 
     const open = () => {
+      clearAutoHide();
+      G.minimized = false;
       applyTheme();
+      miniPill.style.display = "none";
       overlay.style.display = "";
       G.forms[active].show(true);
       log("info", "ui:abrir", null);
     };
-    function close(force) {
-      if (G.busy && force !== true) return;
+    function minimize() {
+      clearAutoHide();
+      G.minimized = true;
       G.forms.forEach((f) => f.stop());
       overlay.style.display = "none";
+      if (!G.busy && bgState.state !== "done" && bgState.state !== "err") {
+        const readyForm = G.forms[active] && G.forms[active].create && G.forms[active].create.hasResult;
+        G.bgUpdate({
+          state: readyForm ? "done" : "idle",
+          title: readyForm ? "Figurinha pronta!" : "Figurinhas com Áudio",
+          sub: readyForm ? "Abra o chat e clique para enviar" : "Clique para abrir · arraste para mover",
+          frac: readyForm ? 1 : 0,
+        });
+      }
+      applyTheme();
+      miniPill.style.display = "";
+      const savedPos = store.get(MINI_POS_KEY, null);
+      if (savedPos) requestAnimationFrame(() => applyMiniPos(savedPos));
+      log("info", "ui:minimizar", { ocupado: G.busy, tarefa: G.task });
     }
-    const toggle = () => (overlay.style.display === "none" ? open() : close());
+    G.minimize = minimize;
+
+    function handleSent() {
+      if (G.minimized) {
+        G.bgUpdate({ state: "done", title: "Figurinha enviada!", sub: "Envio concluído no WhatsApp", frac: 1 });
+        clearAutoHide();
+        autoHideTimer = setTimeout(() => {
+          if (G.minimized && !G.busy) close(true);
+        }, 2800);
+      } else {
+        close(true);
+      }
+    }
+
+    function close(force) {
+      if (G.busy && force !== true) {
+        minimize();
+        return;
+      }
+      clearAutoHide();
+      G.minimized = false;
+      G.forms.forEach((f) => f.stop());
+      overlay.style.display = "none";
+      miniPill.style.display = "none";
+      if (!G.busy) G.bgUpdate({ state: "idle", title: "Figurinhas com Áudio", sub: "Clique para abrir · arraste para mover", frac: 0 });
+    }
+    const toggle = () => {
+      if (overlay.style.display === "none") open();
+      else if (G.busy) minimize();
+      else close();
+    };
     window.addEventListener("message", (ev) => {
       if (ev.source === window && ev.data && ev.data.__waas === "togglePanel") toggle();
     });
@@ -1730,7 +2086,9 @@
       if (ev.key === "Escape" && overlay.style.display !== "none") close();
     });
     WAAS.togglePanel = toggle;
-    closeBtn.addEventListener("click", close);
+    WAAS.minimizePanel = minimize;
+    minBtn.addEventListener("click", minimize);
+    closeBtn.addEventListener("click", () => close());
     overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
 
     applyTheme();
