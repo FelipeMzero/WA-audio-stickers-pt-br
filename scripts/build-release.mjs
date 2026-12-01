@@ -211,9 +211,9 @@ function validateExtension() {
 function extractChangelogSection(version) {
   const clPath = path.join(ROOT, "CHANGELOG.md");
   if (!fs.existsSync(clPath)) return "";
-  const content = fs.readFileSync(clPath, "utf8");
+  const content = fs.readFileSync(clPath, "utf8").replace(/\r\n/g, "\n");
   const escaped = version.replace(/\./g, "\\.");
-  const re = new RegExp(`^## \\[${escaped}\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|$)`, "m");
+  const re = new RegExp(`(?:^|\\n)## \\[${escaped}\\][^\\n]*\\n([\\s\\S]*?)(?=\\n## \\[|$)`);
   const match = content.match(re);
   return match ? match[1].trim() : "";
 }
