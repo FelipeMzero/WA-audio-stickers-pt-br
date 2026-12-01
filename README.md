@@ -2,7 +2,7 @@
 
 Extensão para navegadores Chromium (**Google Chrome**, **Microsoft Edge**, **Brave**, **Opera**) que converte vídeos, imagens ou GIFs em **figurinhas com som para o WhatsApp** e envia diretamente pelo WhatsApp Web — com processamento **100% local no seu navegador**.
 
-**[Baixar última versão (`Figurinhas-com-Audio-v1.0.0-pt-BR.zip`)](https://github.com/FelipeMzero/WA-audio-stickers-pt-br/releases/latest/download/Figurinhas-com-Audio-v1.0.0-pt-BR.zip)** · **[Ver todos os Releases](https://github.com/FelipeMzero/WA-audio-stickers-pt-br/releases)**
+**[Baixar última versão (`Figurinhas-com-Audio-v1.1.0-pt-BR.zip`)](https://github.com/FelipeMzero/WA-audio-stickers-pt-br/releases/latest/download/Figurinhas-com-Audio-v1.1.0-pt-BR.zip)** · **[Ver todos os Releases](https://github.com/FelipeMzero/WA-audio-stickers-pt-br/releases)**
 
 > **Créditos e atribuição**
 > Baseado em **[vish-4-1/WA-audio-stickers-en](https://github.com/vish-4-1/WA-audio-stickers-en)** e no projeto original **[Shirtep/WA-audio-stickers](https://github.com/Shirtep/WA-audio-stickers)** (v0.7.2) de **Shirtep**, sob a licença [PolyForm Noncommercial 1.0.0](LICENSE.md). Toda a arquitetura de conversão de mídia (WebCodecs, WebP animado e Ogg/Opus) e integração com o WhatsApp Web pertence aos autores originais.
@@ -16,7 +16,7 @@ Como esta é uma extensão não oficial (fora da Chrome Web Store), a instalaç�
 ### Passo a passo (Windows, macOS e Linux)
 
 1. **Baixe o pacote da extensão:**
-   Clique em **[`Figurinhas-com-Audio-v1.0.0-pt-BR.zip`](https://github.com/FelipeMzero/WA-audio-stickers-pt-br/releases/latest/download/Figurinhas-com-Audio-v1.0.0-pt-BR.zip)** na página de [Releases](https://github.com/FelipeMzero/WA-audio-stickers-pt-br/releases).
+   Clique em **[`Figurinhas-com-Audio-v1.1.0-pt-BR.zip`](https://github.com/FelipeMzero/WA-audio-stickers-pt-br/releases/latest/download/Figurinhas-com-Audio-v1.1.0-pt-BR.zip)** na página de [Releases](https://github.com/FelipeMzero/WA-audio-stickers-pt-br/releases).
 2. **Extraia o arquivo ZIP para uma pasta permanente:**
    Descompacte o conteúdo em um local fixo (por exemplo, `Documentos\Figurinhas-com-Audio`).
    > [!IMPORTANT]
@@ -127,6 +127,7 @@ Antes de clicar em **Enviar figurinha**, você pode escolher entre três comport
 - **3 modos de criação:** Vídeo com som, Imagem + áudio e Vídeo/GIF + outro áudio.
 - **Interface moderna em pt-BR com fonte Outfit:** tipografia **Outfit** embutida localmente (`woff2`, sem acesso à internet), suporte a **arrastar e soltar (drag & drop)**, seletor de tema (**Automático / Claro / Escuro**) e linha do tempo quadro a quadro.
 - **Privacidade em primeiro lugar:** zero servidores externos, zero telemetria e zero URLs fora de `https://web.whatsapp.com/*`. Todo o processamento acontece localmente na sua máquina.
+- **Otimizado para vídeos pesados e longos (2+ min):** extração parcial de áudio por *byte-range* em arquivos MP4/MOV (via WebCodecs `AudioDecoder`, sem carregar o vídeo inteiro na RAM), captura sequencial acelerada (`2x–4x`), codificação WebP em lotes paralelos e opções de `1–4 fps` para trechos longos.
 - **Dentro dos limites do WhatsApp:** matriz inteligente de resolução × FPS estimando o peso final para garantir figurinhas abaixo de 1 MB.
 
 ---

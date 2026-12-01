@@ -2,6 +2,22 @@
 
 Todas as mudanças relevantes deste projeto são documentadas neste arquivo.
 
+## [1.1.0] - 2026-12-01
+
+### Desempenho para Vídeos Pesados e Longos (2+ min)
+- **Extração parcial de áudio em MP4/MOV/M4A (zero-copy via `file.slice()` + WebCodecs `AudioDecoder`):** lê apenas o índice `moov` e os bytes exatos do trecho recortado, eliminando o carregamento do arquivo de vídeo inteiro na RAM (mesmo em arquivos de centenas de MB).
+- **Leitura leve de forma de onda (`probeAudioMp4Partial`):** vídeos MP4/MOV acima de 40 MB usados na seção de Áudio geram a forma de onda por amostragem parcial de blocos sem sobrecarregar a memória.
+- **Abertura instantânea de vídeos (`loadVideo` + cache de metadados):** usa `preload="metadata"`, elimina a espera fixa de 5 s por `canplaythrough` e evita *seeks* repetidos ao final em arquivos com duração válida.
+- **Captura sequencial acelerada (`2x–4x`):** trechos longos (> 12 s ou > 200 quadros) usam reprodução sequencial acelerada em vez de centenas de *seeks* por keyframe, mantendo o método quadro a quadro como respaldo automático.
+- **FPS adaptativo e suporte a 1–4 fps para trechos longos:** `captureFpsFor()` se adapta até 3 fps em trechos de 2+ minutos, liberando opções de `1, 2, 3, 4 fps` na tabela para que trechos longos consigam caber no limite de 1 MB do WhatsApp.
+- **Poda antecipada na análise (`analyze`) e codificação WebP em lotes paralelos:** pula resoluções que já ultrapassam 1 MB na qualidade mínima, amostra 16 quadros distintos e codifica quadros WebP em lotes de 4 `OffscreenCanvas` com liberação cooperativa da thread principal.
+- **Limpeza de cache de áudio (`releaseAudioCache`):** libera buffers antigos da memória automaticamente ao trocar de arquivo.
+
+### Melhorias na Interface
+- **Atalhos rápidos de recorte** (`5 s`, `10 s`, `30 s`, `Tudo`) na linha do tempo para ajustar a duração com um clique em vídeos longos.
+- **Tabela de resolução × FPS mais enxuta:** oculta linhas/colunas totalmente fora de alcance e exibe `1–4 fps` automaticamente em trechos longos.
+- **Avisos inteligentes na UI:** informa quando um vídeo grande/longo está usando leitura parcial e orienta sobre o limite de 1 MB em trechos animados acima de 45 s (sugerindo **Imagem + áudio** para áudios de 2+ minutos).
+
 ## [1.0.0] - 2026-12-01
 
 ### Localização (pt-BR)

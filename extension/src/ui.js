@@ -201,6 +201,18 @@
     color: var(--warn); background: var(--warn-bg);
     border-radius: 10px; padding: 8px 12px; font-size: 12.5px; font-weight: 500; margin-top: 8px;
   }
+  .hint-info {
+    color: var(--fg); background: var(--accent-soft);
+    border: 1px solid var(--accent-ring);
+    border-radius: 10px; padding: 8px 12px; font-size: 12.5px; margin-top: 8px;
+  }
+  .presets { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  .presets button {
+    padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--muted);
+    font-size: 11.5px; font-weight: 600; transition: background .14s, color .14s, border-color .14s;
+  }
+  .presets button:hover:not(:disabled) { border-color: var(--accent); color: var(--fg); background: var(--accent-soft); }
 
   /* Abas segmentadas em pílula */
   .tabs {
@@ -767,6 +779,16 @@
       const listeners = new Set();
       const emit = () => listeners.forEach((fn) => fn());
       const mkStep = (txt, title, fn) => h("button", { class: "sec icon", textContent: txt, title, onclick: fn });
+      const snapLen = (sec) => {
+        if (!t.dur) return;
+        if (sec == null) { t.start = 0; setEnd(t.dur, false); seekTo(0); return; }
+        setEnd(Math.min(t.dur, t.start + sec));
+      };
+      const presets = h("span", { class: "presets" },
+        h("button", { type: "button", textContent: "5 s", title: "Ajustar duração para 5 segundos", onclick: () => snapLen(5) }),
+        h("button", { type: "button", textContent: "10 s", title: "Ajustar duração para 10 segundos", onclick: () => snapLen(10) }),
+        h("button", { type: "button", textContent: "30 s", title: "Ajustar duração para 30 segundos", onclick: () => snapLen(30) }),
+        h("button", { type: "button", textContent: "Tudo", title: "Selecionar o arquivo inteiro", onclick: () => snapLen(null) }));
 
       const el = h("div", null,
         isVideo ? media : null, track, h("div", { class: "times" }, tLeft, tRight),
@@ -777,7 +799,7 @@
           h("span", { class: "row", style: "margin:0;justify-content:space-between" }, startCur, lenLbl),
           h("span", { class: "trim-lbl" }, "Fim"),
           h("span", { class: "row", style: "margin:0;gap:5px" }, mkStep("−", "Voltar 1 quadro", () => setEnd(t.end - FRAME)), endNum, mkStep("+", "Avançar 1 quadro", () => setEnd(t.end + FRAME))),
-          h("span", { class: "row", style: "margin:0" }, endCur)),
+          h("span", { class: "row", style: "margin:0;justify-content:space-between" }, endCur, presets)),
         hint ? h("div", { class: "muted", style: "margin-top:8px" }, hint) : null);
 
       const drawWave = () => {
@@ -1029,14 +1051,15 @@
       const wrap = h("div", { style: "display:none;margin-top:8px" }, trimmer.el);
       const s = { file: null };
       picker.onPick(async (f) => {
-        picker.setState("idle", "Lendo " + f.name + "…", "Decodificando trilha de áudio…");
+        if (s.file && WAAS.releaseAudioCache) WAAS.releaseAudioCache(s.file);
+        picker.setState("idle", "Lendo " + f.name + "…", f.size > 40e6 ? "Lendo trilha de áudio em modo leve (arquivo grande)…" : "Decodificando trilha de áudio…");
         await run("audio", async () => {
           try {
             const a = await WAAS.probeAudio(f);
             s.file = f;
             trimmer.load(f, { duration: a.duration, peaks: a.peaks, peakMax: a.peakMax });
             wrap.style.display = "";
-            picker.setState("loaded", f.name, `${fmtT(a.duration)}${a.peakMax < 0.001 ? " · parece não ter som" : " · áudio pronto"}`);
+            picker.setState("loaded", f.name, `${fmtT(a.duration)}${a.partial ? " · leitura leve" : ""}${a.peakMax < 0.001 ? " · parece não ter som" : " · áudio pronto"}`);
             log("info", "ui:audio-elegido", { nombre: f.name, tipo: f.type, bytes: f.size, duracion: a.duration, canales: a.channels, pico: +a.peakMax.toFixed(4) });
           } catch (e) {
             log("error", "ui:audio-error", e);
@@ -1113,8 +1136,13 @@
         const an = f.an;
         if (!an) return;
         const L = WAAS.limits;
-        const thead = h("tr", null, h("th", { class: "side" }, "px \\ fps"), L.FPS_LIST.map((x) => h("th", null, String(x))));
-        const rows = L.SIDES.map((side) => h("tr", null, h("th", { class: "side" }, String(side)), L.FPS_LIST.map((fps) => {
+        // Oculta colunas de FPS e linhas de resolução 100% fora de alcance para manter a tabela enxuta
+        // (exibe 30..5 fps em clipes curtos e libera 4..1 fps automaticamente em clipes longos).
+        const showLowFps = an.dur > 35 || !an.cells.some((c) => c.fps >= 5 && (c.estado === "ok" || c.estado === "baja"));
+        const fpsCols = L.FPS_LIST.filter((fps) => (showLowFps || fps >= 5) && an.cells.some((c) => c.fps === fps && c.estado !== "fuera"));
+        const sideRows = L.SIDES.filter((side) => an.cells.some((c) => c.side === side && c.estado !== "fuera"));
+        const thead = h("tr", null, h("th", { class: "side" }, "px \\ fps"), fpsCols.map((x) => h("th", null, String(x))));
+        const rows = sideRows.map((side) => h("tr", null, h("th", { class: "side" }, String(side)), fpsCols.map((fps) => {
           const c = an.cells.find((x) => x.side === side && x.fps === fps);
           const isAuto = an.auto && an.auto.side === side && an.auto.fps === fps;
           const isSel = f.sel && f.sel.side === side && f.sel.fps === fps;
@@ -1134,7 +1162,7 @@
         selLbl.style.display = "";
         selLbl.textContent = c
           ? `Selecionado: ${c.side} px · ${c.fps} fps · ≈ ${fmtB(c.est)}${c.estado === "baja" ? " (qualidade reduzida)" : ""}`
-          : "Nenhuma combinação cabe em menos de 1 MB: encurte o trecho.";
+          : "Nenhuma combinação cabe em menos de 1 MB: encurte o trecho ou use a aba «Imagem + áudio».";
       };
 
       segAjustar.addEventListener("click", () => { f.mode = "ajustar"; api.onUpdate(); });
@@ -1393,9 +1421,18 @@
     // ============================================================ aba 1: vídeo com som
     function videoForm() {
       const picker = makePicker("Escolher vídeo…", "video/*,.mov,.mp4,.webm,.mkv", "Qualquer vídeo com som (MP4, MOV, WebM, MKV).");
+      const heavyHint = h("div", { class: "hint-info", style: "display:none" });
+      const longClipWarn = h("div", { class: "note", style: "display:none" });
       const trimmer = makeTrimmer("video", "Arraste as alças verdes: o vídeo mostra o quadro exato. Clique ou arraste na barra para navegar.");
       const s = { file: null };
-      const changed = () => form.refresh();
+      const updateHints = () => {
+        const showLong = trimmer.loaded && trimmer.len > 45;
+        longClipWarn.style.display = showLong ? "" : "none";
+        if (showLong) {
+          longClipWarn.textContent = `Trecho animado longo (${fmtT(trimmer.len)}): o limite do WhatsApp é 1 MB por figurinha, então serão usadas taxas de 1–8 fps. Para áudios longos (2+ min) com imagem nítida, prefira a aba «Imagem + áudio».`;
+        }
+      };
+      const changed = () => { updateHints(); form.refresh(); };
       const fmt = makeFormat({
         getParams: () => (s.file && trimmer.loaded ? {
           visual: { kind: "video", file: s.file, start: trimmer.start, dur: trimmer.len },
@@ -1403,16 +1440,22 @@
         } : null),
       });
       picker.onPick(async (f) => {
+        if (s.file && WAAS.releaseAudioCache) WAAS.releaseAudioCache(s.file);
         trimmer.stop();
         fmt.reset();
         form.create.clear();
+        heavyHint.style.display = "none";
         picker.setState("idle", "Lendo " + f.name + "…", "Carregando metadados do vídeo…");
         await run("video", async () => {
           try {
             const meta = await WAAS.probeVideo(f);
             s.file = f;
             trimmer.load(f, meta);
-            picker.setState("loaded", f.name, `${fmtT(meta.duration)} · ${meta.width}×${meta.height}`);
+            picker.setState("loaded", f.name, `${fmtT(meta.duration)} · ${meta.width}×${meta.height} · ${fmtB(f.size)}`);
+            if (f.size > 60e6 || meta.duration > 120) {
+              heavyHint.textContent = `Vídeo grande/longo (${fmtB(f.size)} · ${fmtT(meta.duration)}): o recorte inicial foi ajustado para ${DEFAULT_LEN} s. Em arquivos MP4/MOV, apenas o áudio do trecho selecionado é lido sem carregar o vídeo inteiro na memória.`;
+              heavyHint.style.display = "";
+            }
             log("info", "ui:video-elegido", { nombre: f.name, tipo: f.type, bytes: f.size, ...meta });
           } catch (e) {
             log("error", "ui:video-error", e);
@@ -1428,8 +1471,8 @@
         id: "video", title: "Vídeo", icon: ICONS.video,
         desc: "Um vídeo com o próprio som: recorte o trecho desejado mantendo imagem e áudio sincronizados.",
         sources: [
-          { title: "Vídeo", body: [picker.el], ready: () => !!s.file },
-          { title: "Recortar trecho", body: [trimmer.el], ready: () => trimmer.loaded, enabled: () => trimmer.loaded },
+          { title: "Vídeo", body: [picker.el, heavyHint], ready: () => !!s.file },
+          { title: "Recortar trecho", body: [trimmer.el, longClipWarn], ready: () => trimmer.loaded, enabled: () => trimmer.loaded },
         ],
         fmt, getBase: () => baseName(s.file), stop: () => trimmer.stop(),
       });
